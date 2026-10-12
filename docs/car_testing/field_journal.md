@@ -202,11 +202,11 @@ Review the newest field session following the field journal workflow.
 | ID | Finding | Evidence / confidence | Status |
 |---|---|---|---|
 | I001 | UI pauses during MQTT recovery | F001: two ~8 s G-meter gaps; F002: 8.771 s and 5.115 s gaps on screen 1 during failed connects, matching spinner symptom | Addressed by P001, accepted by JP. F003 now supports field responsiveness: UI <=23 ms, IMU/loop <=25 ms during post-startup attempts. F007 adds 16 recovery attempts with UI <=77 ms, IMU/loop <=74 ms, none >100 ms F008 adds 15 post-startup attempts with UI <=66 ms, IMU <=65 ms, loop <=64 ms; none over 100 ms. F009: all 63 recovery windows UI <=94 ms, IMU/loop <=98 ms; no over100 count. F010: 52 recovery windows UI <=91 ms, IMU/loop <=95 ms, no over100 counters. F011: 43 post-setup worker windows; one UI/IMU gap 180/185 ms with a 174 ms UI call and screen changes, others <=97/95 ms. No multi-second worker-attributed stall. |
-| I002 | Hotspot link loses beacons | F001: two episodes; F002: three beacon-timeout losses in a 73.735 s MQTT recovery episode | Open: F003 adds nine afternoon/evening beacon-timeout episodes at reported RSSI -31 to -42 dBm. Cause unproven; separate power-associated interruption. F004 snapshot and F005 morning have no beacon losses; F005 adds a September 26 post-export auth_expired loss after power removal. I002 remains open. F007 adds 14 powered beacon-loss events in 11 recovered MQTT outages plus a separate post-power-loss beacon episode F008 new firmware adds 13 powered beacon events in 11 recovered outages; P007 prompt scheduling is field-validated, radio cause remains open. F009: 54 powered beacon events; 47 recovered WiFi-led outages plus one ending at shutdown. Prompt retry remains effective; some WiFi rejoins take ~37 s. F010: 47 powered beacon events; 41 WiFi-associated recovered outages (40 beacon-led, one auth-expired); radio cause still unknown. F011: 39 beacon-timeout records, 35 recovered link-caused MQTT outages and two shutdown-censored losses. Longest outage 180.563 s is dominated by hotspot rediscovery; radio cause unresolved. |
-| I003 | Other image/Live latency | F001 image/Live gaps; F002 1.514 s Live-connect loop gap. Later Live disconnect was JP's intervention, not a field fault | Measured, not fixed: F003 image-request main-loop gaps reach 5.264 s. JP deferred P004 until practical impact justifies added complexity; separate from accepted MQTT improvements. F004 adds a 5.302 s Live-connect gap with eventual success; no reported symptom. F005 maximum explicit loop gap 1.222 s; JP reports stable behavior F008 adds five media-attributed 1.029-1.092 s loop gaps and two 4.37/4.54 s Live frame gaps; the latter are not main-loop freeze measurements. No symptom reported; P004 stays deferred. F009: Sep 30 06:50-07:08 has one failed still, six failed Live sessions and seven >4 s media-attributed main-loop gaps (max 6.193 s). JP does not recall symptoms. Stronger measured impact; P004 stays deferred after F009 review: reconsider if >4 s pauses recur across sessions or occur on non-media screens. F010: JP reports Live trouble; Oct8 boot133 has four first-connect failures and a two-frame timeout while MQTT remains online, plus 10.144 s main-loop gap. Recurrent cross-session media pauses justify focused review; P004 not authorized. F011/P009: 10 failed Live connects (8 TLS, 2 TCP/setup), no DNS failure. Oct11 19:35 matches JP symptom; one-frame response timeout is distinct. Main-loop gap reaches 10.120 s. Server/path review recommended; no timeout or P004 approval. |
+| I002 | Hotspot link loses beacons | F001: two episodes; F002: three beacon-timeout losses in a 73.735 s MQTT recovery episode | Open: F003 adds nine afternoon/evening beacon-timeout episodes at reported RSSI -31 to -42 dBm. Cause unproven; separate power-associated interruption. F004 snapshot and F005 morning have no beacon losses; F005 adds a September 26 post-export auth_expired loss after power removal. I002 remains open. F007 adds 14 powered beacon-loss events in 11 recovered MQTT outages plus a separate post-power-loss beacon episode F008 new firmware adds 13 powered beacon events in 11 recovered outages; P007 prompt scheduling is field-validated, radio cause remains open. F009: 54 powered beacon events; 47 recovered WiFi-led outages plus one ending at shutdown. Prompt retry remains effective; some WiFi rejoins take ~37 s. F010: 47 powered beacon events; 41 WiFi-associated recovered outages (40 beacon-led, one auth-expired); radio cause still unknown. F011: 39 beacon-timeout records, 35 recovered link-caused MQTT outages and two shutdown-censored losses. Longest outage 180.563 s is dominated by hotspot rediscovery; radio cause unresolved. F011 review integration: strong -38 dBm RSSI does not establish that the hotspot stopped; missing beacons can have other radio/receiver causes. |
+| I003 | Other image/Live latency | F001 image/Live gaps; F002 1.514 s Live-connect loop gap. Later Live disconnect was JP's intervention, not a field fault | Measured, not fixed: F003 image-request main-loop gaps reach 5.264 s. JP deferred P004 until practical impact justifies added complexity; separate from accepted MQTT improvements. F004 adds a 5.302 s Live-connect gap with eventual success; no reported symptom. F005 maximum explicit loop gap 1.222 s; JP reports stable behavior F008 adds five media-attributed 1.029-1.092 s loop gaps and two 4.37/4.54 s Live frame gaps; the latter are not main-loop freeze measurements. No symptom reported; P004 stays deferred. F009: Sep 30 06:50-07:08 has one failed still, six failed Live sessions and seven >4 s media-attributed main-loop gaps (max 6.193 s). JP does not recall symptoms. Stronger measured impact; P004 stays deferred after F009 review: reconsider if >4 s pauses recur across sessions or occur on non-media screens. F010: JP reports Live trouble; Oct8 boot133 has four first-connect failures and a two-frame timeout while MQTT remains online, plus 10.144 s main-loop gap. Recurrent cross-session media pauses justify focused review; P004 not authorized. F011/P009: 10 failed Live connects (8 TLS, 2 TCP/setup), no DNS failure. Oct11 19:35 matches JP symptom; one-frame response timeout is distinct. Main-loop gap reaches 10.120 s. Server/path review recommended; no timeout or P004 approval. F011 Pi addendum: no proxy request for failed starts; two 200 records for one-frame session. Delivery fault likely after response generation, not proven complete body delivery. Near-limit TLS/TCP timings strongly favor transport wait exhaustion; see integration caveats. |
 | I004 | Occasional slow storage operations | F002: write 114.893 ms, flush 122.353 ms; slow counter 2, zero drops/truncation | Monitor: F003 write/flush maxima include 118.747/229.690 ms with zero drops. F004 adds two slow operations (flush maximum 124.554 ms), zero drops. F005 write/flush maxima 235.312/240.719 ms, zero drops. No evidence these explain multi-second network spans F008 new firmware adds five slow-count increments across three boots, max write/flush 118.569/233.910 ms; drops/truncation remain zero. F009: 11 slow-count increments, max flush 236.491 ms, zero drops/truncation; rotation/export integrity verified. F010: three slow-count increments, flush max 239.429 ms, zero drops/truncation; no storage fault. F011: zero slow writes, drops or truncation; write/flush maxima 10.195/18.625 ms. Archive CRCs and rotation join verified. |
 | I005 | MQTT/TLS outage while WiFi stays associated | F003 boot 48: 59.209 s observed MQTT outage, two ~5 s TLS failures, no driver WiFi disconnect | Open: path/broker/transport cause unresolved; association is not proof of working internet. No recurrence in F004 snapshot or F005 morning coverage F008 boot 72: September 28 16:10:27, 20.597 s MQTT outage with no WiFi event, failed 5 s TCP setup then successful retry after 15 s. Cause remains unlocalized. F009: three associated-WiFi state=-3 losses recover in 7.196/1.811/15.492 s, last one correctly keeps 15 s after only 59.542 s ONLINE. Broker/path cause remains unproven. F009 review: four post-rejoin TLS failures hit 10004 ms, successful TLS reaches 9708 ms; P008 proposes a 15 s cap for review, not a fix for WiFi loss. F010: two associated-WiFi losses recover in 1.915/5.106 s; P008 separately enables four TLS successes above 10 s and has four 15 s timeout failures. Recommend retaining pending review/acceptance. F011: two associated-WiFi losses in boot143 recover in 15.930/21.582 s. P008 enables an 11.069 s TLS success; no full 15 s TLS failure in the cohort. |
-| I006 | Reduced retained DMA-capable largest block during media | F006 bike boot 145: 19444 bytes first reported after first Live, versus previous car minima 21492; no allocation failure, periodic general-internal largest >=31732 | Review/monitor. DMA capability differs from the formal internal-largest gate; do not declare the full retained gate passed from periodic samples alone F008 reproduces retained DMA-largest 19444 in car boots 68/72/75/76, so this is not bike-specific; no allocation failure. MQTT attempt internal-largest >=47092; periodic general-largest >=28660. F009: retained DMA minimum unchanged at 19444; periodic general-largest >=24564 and recovery largest >=45044; no allocation failure recorded. F010: retained DMA-largest 19444 again; recovery internal-largest >=42996, periodic >=26612; no recorded allocation failure. F011: retained DMA-largest falls to 12276 bytes in boot143. Periodic general-internal largest >=24564, worker attempt largest >=34804; no allocation failure recorded. Continuous general-internal gate is not established by periodic samples. |
+| I006 | Reduced retained DMA-capable largest block during media | F006 bike boot 145: 19444 bytes first reported after first Live, versus previous car minima 21492; no allocation failure, periodic general-internal largest >=31732 | Review/monitor. DMA capability differs from the formal internal-largest gate; do not declare the full retained gate passed from periodic samples alone F008 reproduces retained DMA-largest 19444 in car boots 68/72/75/76, so this is not bike-specific; no allocation failure. MQTT attempt internal-largest >=47092; periodic general-largest >=28660. F009: retained DMA minimum unchanged at 19444; periodic general-largest >=24564 and recovery largest >=45044; no allocation failure recorded. F010: retained DMA-largest 19444 again; recovery internal-largest >=42996, periodic >=26612; no recorded allocation failure. F011: retained DMA-largest falls to 12276 bytes in boot143. Periodic general-internal largest >=24564, worker attempt largest >=34804; no allocation failure recorded. Continuous general-internal gate is not established by periodic samples. F011 review: the 12276-byte low appears during successful Live after earlier failures, not during Oct11 19:35. No demonstrated causal link; monitor without a memory-driven firmware change. |
 | I007 | Isolated unattributed main-loop pause | F006 bike at 15:38:00.468: 1102 ms, span=unmeasured; nearby snapshots show inclinometer, online MQTT, no storage spike | Unexplained; no corresponding user symptom reported yet. Review before assigning a cause or adding code No new unmeasured >=1 s loop gap in F008; keep the isolated bike observation open without speculative changes. F009 has no unmeasured LOOP_GAP; all 28 explicit gaps are image_request/live_connect. F010: no unmeasured gap; all 34 cohort gaps are media-attributed. F011: all 45 explicit post-cutoff LOOP_GAP records are media-attributed (34 Live, 11 still); no new unmeasured >=1 s gap. |
 
 Do not count retry no_ap_found/sta_leaving records as separate full outages without
@@ -2960,7 +2960,7 @@ scheduled. P004 remains deferred; hardware results await the next evidence.
 
 ## F011 - October 8-11 car rides: P009 diagnoses missed Live starts
 
-Author: Codex, October 11, 2026. Primary analysis; Claude review pending. No
+Author: Codex, October 11, 2026. Claude review integrated below after 9632212. No
 firmware change, build, flash or bench campaign. JP reports green screen without
 Live on several events, particularly October 11 around 19:35 and earlier that
 day despite an apparently good connection. Times below are Montreal EDT
@@ -3060,8 +3060,8 @@ seconds, one TCP/setup call approximately five seconds. Native TLS detail is
 correctly unavailable, not success/code-zero evidence. TCP/setup also covers local
 secure configuration. Neither the generic -1 nor duration alone identifies peer
 refusal, Synology silence, return-path loss or local/verification failure. No
-October 11 server log was supplied. October 8's Pi evidence cannot prove that
-today's requests did not reach it.
+October 11 server log was supplied at initial analysis. Claude subsequently
+preserved it; see the review integration below, which supersedes this evidence gap.
 
 ### Other media outcomes and earlier symptoms
 
@@ -3268,3 +3268,81 @@ check separated the stall cases twice.
 - I agree with not raising the 5 s TLS limit: nothing shows these handshakes would
   have finished at 6-8 s (no logged Live success took over 4 s), and a longer limit
   lengthens the main-loop freeze. A clearer "Live unavailable" notice remains a reasonable later proposal.
+
+
+### F011 Claude review integration - October 11, 2026, Codex
+
+Reviewed Claude's a68b77e / 9632212 against the saved proxy excerpt, installed
+3.3.11 ssl_client.cpp and the source used in F011. Original review retained above;
+this section states the integrated conclusions and remaining disagreements.
+
+**New evidence accepted.** The 12-line redacted Pi excerpt is at
+[evidence/2026-10-11-pi-proxy/esp32-image-proxy_2026-10-11_redacted.log](evidence/2026-10-11-pi-proxy/esp32-image-proxy_2026-10-11_redacted.log),
+SHA256 72034d52b4eda9029c0412bfe6ca394c9c16f396ae210904460fd1dc0532a4db.
+It has ten health checks and two Live 200 records at 23:35:48.742/.964 UTC.
+These align with boot155 id5; no proxy request aligns with failed ids3/4/6/7.
+The four failed starts do not implicate downstream image generation. For id5,
+repository proxy code obtains response.content from the upstream before returning
+HTTP 200, so the evidence weighs against upstream capture failure and toward
+response delivery from the proxy onward. A Werkzeug 200 access record does not
+prove the entire body was transmitted or received. Thus "the board did not
+complete the second response" is supported; "received none" and complete
+exoneration of the Pi serving/socket path are stronger than the excerpt proves.
+No fresh server connection, secret inspection or server configuration change
+was performed by Codex.
+
+**Timeout interpretation sharpened, not made absolute.** Installed
+ssl_client.cpp:325 onward waits only on WANT_READ or WANT_WRITE and checks its
+five-second allowance in that branch. Other errors return immediately *when
+detected*. Seven durations at 5001-5005 ms strongly support wait exhaustion,
+not an immediate allocation/certificate rejection. Successful TCP/setup also
+means initial mbedtls_ssl_setup succeeded. However, an error detected after
+slow handshake progress need not occur near the start, and P009 does not retain
+the native TLS return code. Duration alone cannot categorically rule out every
+local/verification error. WANT_WRITE also permits outgoing backpressure; it is
+not proof that only the server's flight was missing. For the 5002/5003 ms TCP
+failures, select timeout is the strongest interpretation, but several socket
+branches return the same -1. Without errno/packet evidence, prefer "TCP setup
+did not complete within its allowance" over a proven absence of any SYN-ACK.
+This qualifies Claude point 1; it does not put memory failure on equal footing
+with the much better supported transport-wait explanation.
+
+**Concurrent MQTT accepted with limits.** F011 counters support continued small
+MQTT-message dispatch around this interval; exact packet arrival during a blocked
+main-loop span is not timestamped by those counters. Claude reports an equality-only
+comparison showing the two endpoints currently resolve to one address; Codex has
+not independently resolved private endpoints, and a present lookup is not a
+historical DNS capture. Ongoing MQTT traffic counts against a sustained total
+outage, but does not establish a large-packet-specific fault or identify the
+reverse proxy as its cause. A short interruption can affect a new TLS connection
+while an established MQTT connection survives through retransmission.
+
+**Strong RSSI is not proof of a stopped hotspot.** Reason 200 records missed
+beacons. A strong measured signal does not exclude interference, missed reception,
+radio/driver scheduling or an AP interruption. Phone-side disturbance is a
+hypothesis; the driver record does not establish that the phone stopped its
+hotspot. This qualifies Claude point 3 and leaves I002's physical cause open.
+
+**Memory and recovery.** Accept that the 12276-byte retained DMA observation is
+not causally tied to the failed starts: it developed later during successful
+Live and was not a new dip in the October 11 cluster. Keep I006 under observation;
+no memory-driven change is justified. Small correction to the review's example:
+boot143's 16:48:39.227 MQTT attempt is dns_failed, not a successful TLS reconnect;
+the later successes still support the overall recovery conclusion. Existing
+WiFi/MQTT counts and P007/P008 benefit remain agreed.
+
+**Next step agreed:** no firmware or timeout change. Continue ordinary rides and
+preserve same-day Pi logs when symptoms occur. Optional Synology access/error
+logging could further narrow request/response progress, if JP chooses it. Access
+logs alone do not guarantee delivery to the board and do not normally capture
+pre-HTTP TLS failures; error/TLS or packet evidence may be needed. The exact DSM
+logging controls have not been verified here; no setting instructions are issued.
+The <4 s success observation applies to successful TLS phases in this cohort
+(maximum 3853 ms), not a guarantee about all historical connections or total
+DNS+TCP+TLS duration. A longer Live limit remains unjustified without stronger
+benefit evidence because it increases main-loop blocking.
+
+Consensus: P009 is useful; new proxy evidence narrows the failure chain; no
+firmware change now. Still disputed: categorical packet-loss/local-error exclusion,
+complete Pi delivery clearance and the stopped-hotspot assertion. These remain
+qualified above for JP rather than silently adopting them as established causes.
