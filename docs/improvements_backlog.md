@@ -1,0 +1,56 @@
+# Improvements Backlog
+
+Possible improvements to companion found while porting it to the larger board (companion_large,
+`../ESP32-S3-Touch-LCD-3.5/`). Nothing here is planned yet: JP decides when and whether to improve
+companion, and each item gets its own plan and test when it does. Items fixed in companion_large
+first say so, so the fix can be carried back.
+
+Started 2026-10-14. Add items as they are found, with where they came from.
+
+## IMU
+
+### 1. The inclinometer does not use the gyro
+
+- **Where:** `src/imu/imu_module.cpp`, `computeFusedAngles()` (lines 641-668 on commit `149d468`).
+- **What:** step 1 integrates the gyro (`integrateGyroAngles()`), but step 4 fuses the *previous
+  output angle* (`pitch_angle`, `roll_angle`) with the accelerometer angle:
+  `out_pitch = alpha * pitch_angle + (1 - alpha) * pitch_accel`. The gyro-integrated angle is never
+  used, so the result is a low-pass filter of the accelerometer, not a gyro/accelerometer
+  complementary filter. Braking, acceleration and turns therefore still disturb the angles (the turn
+  freeze in `updateInclinometerWithFreeze()` works around part of it).
+- **Also to check when fixing:** the sign of the gyro integration for each axis
+  (`pitch_gyro += gyro_horiz * dt`): with the inertial basis (forward, left, up) a top-away tilt gives
+  a positive gyro prediction but a negative accelerometer pitch (Codex review of the companion_large
+  plan, Q3).
+- **Found by:** Codex design review of the companion_large plan, 2026-10-14
+  (`ESP32-S3-Touch-LCD-3.5/doc/Companion_Large_review_codex.md`, Q3 caveat), confirmed by Claude.
+- **Status:** companion_large ports it unchanged (JP, 2026-10-14); improve later in both projects,
+  with bench and car comparisons against the current behavior.
+
+## G-meter
+
+### 2. The 0.4 g scale is not a circle
+
+- **Where:** `companion.ino`, `updateGMeterDisplay()` (lines 1262-1271 on commit `149d468`).
+- **What:** the lateral offset is scaled by half the screen **width** (224 px) and the longitudinal
+  offset by half the screen **height** (184 px), while the circle radius is 184 px. A lateral 0.4 g
+  therefore lands outside the circle: lateral readings reach the edge at about 0.33 g, longitudinal
+  ones at 0.4 g, and diagonals are distorted before the radial clipping.
+- **Fix idea:** use the circle radius for both axes (`dx = radius * horiz / 0.4`,
+  `dy = radius * vert / 0.4`), then clip radially; generate the tick marks from the same scale.
+- **Found by:** Codex design review of the companion_large plan, 2026-10-14 (finding F3),
+  confirmed by Claude.
+- **Status:** open in companion_large too (decided at its step S7; Claude recommends fixing).
+
+## Code comments
+
+### 3. Comments contradict the IMU sign conventions
+
+- **Where:** `src/imu/imu_module.cpp` (`acc_inertial` comments: "negative = down/accel"),
+  `calibration.cpp` (the stationary vector is named and commented "down" but points up in the
+  accelerometer readings).
+- **What:** the operations give: `vert` positive = forward acceleration (dot moves down), `horiz`
+  positive = acceleration to the left (dot moves right), `up` about +1 g at rest. The comments say
+  otherwise.
+- **Fix idea:** correct the comments only (no behavior change).
+- **Found by:** Codex design review of the companion_large plan, 2026-10-14 (Q3).
