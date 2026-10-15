@@ -78,3 +78,29 @@ Started 2026-10-14. Add items as they are found, with where they came from.
   running the queued request starts within milliseconds, so it needs a boot-time sequence.
 - **Fix:** clear `pendingEndpoint` on unload (applied in companion_large S4).
 - **Found by:** Codex code review of companion_large S4, 2026-10-15 (F3), confirmed by Claude.
+
+## Live feed
+
+### 6. A cancelled HTTPS still can make the next feed start fail once
+
+- **Where:** `src/image/image_fetcher.cpp`, `screen2_event_handler()` (unload) frees the still's
+  buffers but does not close the HTTP/TLS connection; `src/video/video_stream.cpp`,
+  `ensureConnected()` reuses a connected shared client.
+- **What:** leave a still while its HTTPS body is still arriving, then tap the camera button at
+  once: the feed reuses the half-read connection, reads the leftover JPEG bytes as its response
+  headers and stops with a header overflow. No crash; the failed start closes the connection, so a
+  second tap works.
+- **Fix idea:** on cancelling an unfinished still, `httpClient.end()` and stop the shared TLS
+  client before clearing the state.
+- **Found by:** Codex code review of companion_large S5, 2026-10-15 (F2). Not changed in
+  companion_large (harmless, rare; proven code left as is).
+
+### 7. A larger frame in the middle of a feed would free a buffer LVGL still shows
+
+- **Where:** `src/video/video_stream.cpp`, `decodeFrame()` (buffer growth) and the
+  `lv_timer_handler()` call before `displayFrame()`.
+- **What:** if a later frame were larger than the first, the decode buffer is freed and
+  reallocated while the image widget still points at the old one until the next display. Cannot
+  happen with a fixed `height` request (every frame has the same size).
+- **Fix idea:** detach or hide the image source before freeing, or refuse a size change.
+- **Found by:** Codex code review of companion_large S5, 2026-10-15 (F3). Not changed.
