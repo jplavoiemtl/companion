@@ -54,3 +54,27 @@ Started 2026-10-14. Add items as they are found, with where they came from.
   otherwise.
 - **Fix idea:** correct the comments only (no behavior change).
 - **Found by:** Codex design review of the companion_large plan, 2026-10-14 (Q3).
+
+## Stills (image fetcher)
+
+### 4. Back tap during a download can use a freed buffer
+
+- **Where:** `src/image/image_fetcher.cpp`, `processHTTPResponse()`, receive loop (the
+  `lv_timer_handler()` call every 4096 bytes) and `screen2_event_handler()` (unload).
+- **What:** if the back button is tapped exactly while the image body is arriving, the click is
+  handled inside the receive loop; the Screen2 unload frees `jpeg_buffer_psram` and resets the
+  state, then the loop continues and reads into the freed (null) buffer or starts decoding it.
+  Rare: the window is tens of ms at home, about half a second on cellular.
+- **Fix:** after the `lv_timer_handler()` call, return if the request is no longer receiving or the
+  buffer is gone (one line; applied in companion_large S4).
+- **Found by:** Codex code review of companion_large S4, 2026-10-15 (F2), confirmed by Claude.
+
+### 5. A queued request survives leaving Screen2
+
+- **Where:** same file, `screen2_event_handler()` (unload) does not clear `pendingEndpoint`.
+- **What:** a Latest or Back request queued while the loop is busy elsewhere (in companion_large: the
+  boot WiFi waits) still runs after the user left Screen2; the hidden still then keeps
+  `imageFetcherHasPendingDisplay()` true, which denies MQTT reconnect leases until restart. In normal
+  running the queued request starts within milliseconds, so it needs a boot-time sequence.
+- **Fix:** clear `pendingEndpoint` on unload (applied in companion_large S4).
+- **Found by:** Codex code review of companion_large S4, 2026-10-15 (F3), confirmed by Claude.
