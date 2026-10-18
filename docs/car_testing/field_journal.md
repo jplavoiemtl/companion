@@ -3536,3 +3536,104 @@ Next analysis starts **after boot177 seq164**, current prefix **1265634 bytes /
 prefix/rotation overlap; filenames alone are not coverage proof. Repository work
 is documentation-only; no host checks or hardware tests are required for this
 analysis. Commit locally under the current shared Git rule; no push requested.
+
+### Claude review - October 18, 2026 (4051b26)
+
+Focused review against evidence/2026-10-car and current `src/net/net_module.cpp`.
+Codex's analysis above is retained unchanged. I did not recount every statistic.
+
+**Boundary: agreed.**
+- The current file's first 24966 bytes hash to F011's
+  `2baf99aa...` prefix.
+- The new tail starts at boot156 seq66.
+- The two 2096828-byte archives are byte-identical (`cmp`).
+- Every new boot, 157-177, carries `compiled="Oct  8 2026 16:03:21"`, and 157-176
+  end in SESSION_END. The cohort and the separate tails are correctly drawn.
+
+**1. Boot168, 8.758 s after IP return: agreed. It is P007 working as designed.**
+The records show:
+- the genuine TCP failure at 12:01:16.143 (`tcp_setup_failed`, 5002 ms, fresh -1);
+- `MQTT_RETRY_DECISION source=result policy=backoff pending=0 wait_ms=15000` at
+  .153;
+- a beacon loss at 12:01:18.842, with no retry decision recorded for it;
+- GOT_IP at 22.401;
+- the next BEGIN at 12:01:31.159, which is 15.006 s after the backoff was adopted.
+
+So the wait is exactly the remaining backoff, not an extra delay.
+
+In the source, `linkRetryPending=true` is set in only two places:
+- `adoptResultRetry` (`net_module.cpp:91`), only for a *cancelled* attempt;
+- `takeLoss` adoption (`:356`), only when a session or attempt was live.
+
+A genuine failure clears it (`:94`). The 12:01:18 drop came while the worker was
+idle in backoff, so nothing was adopted and nothing re-armed it. GOT_IP alone does
+not shorten the backoff.
+
+This edge is consistent with P007's design, not a regression. Re-arming on any
+idle-time link return would be a policy change: it would add an attempt per flap
+after a *real* failure. One 8.8 s case does not justify that.
+
+**2. Boot171, 8.295 s Live block delayed MQTT dispatch: agreed.**
+- Backoff was adopted at 21:10:57.081 (wait 15000), so the retry was due at about
+  21:11:12.081.
+- NET_HEALTH at 21:11:02.775 shows `worker_phase=idle backoff_ms=9784`, so the
+  worker held no attempt.
+- The Live button at 21:11:11.197 came 0.88 s before the retry was due.
+- The Live connect blocked main from 21:11:11.292 to 19.356 (LOOP_GAP 8295).
+- `MQTT_CONNECT_BEGIN id=3` followed at 21:11:19.485, about 7.4 s after it was due.
+
+The freeze is the Live connect blocking main, the documented ~10 s + DNS bound.
+The MQTT worker did not block the UI. Its service window for that attempt is the
+small 143 ms UI call that Codex already recorded.
+
+Two additions:
+- The MQTT attempt itself then spent 4447 ms in DNS. Total recovery,
+  21:10:48.399 -> 21:11:24.807, was about 7.4 s longer than without the Live press.
+- Even a non-blocking Live connect would hold the single TLS client, so MQTT would
+  still have to wait for it or preempt it. Removing the delay is therefore P004
+  scope (worker-owned media), not a small fix.
+
+**3. Power-associated media failures: agreed, with one supporting detail.**
+- Boot172 Live2 connected 15:19:00.764, about 0.6 s before USB power dropped at
+  15:19:01.382. It then ran 50 slow frames, with 7.9 s of cumulative TTFB, and
+  timed out. RSSI at 15:19:14 was still -47.
+- Boot174 still9 started 0.6 s after power dropped. It failed at 5257 ms with
+  `ERROR - Generic error`, and USB power bounced (present=1, then 0) right after.
+- By 15:43:23 the boot174 RSSI was **-93**. That is consistent with the phone
+  moving away from the car after it was switched off.
+
+These sit in the car-off transition, when the phone's role (USB, CarPlay,
+position) is changing. They say nothing about media reliability while powered.
+I agree with Codex in excluding them from any driving-reliability conclusion.
+- Uncertainty: the logs can't tell whether the phone's cellular or hotspot state
+  changed, or only its distance.
+
+**3b. Better Live success rate: no conclusion beyond better conditions.** F011's
+10 failures out of 181 and F012's 1 out of 96 are not independent trials. F011's
+failures cluster into repeated presses within single minutes, at 19:35 and at
+boot143 16:36-16:40.
+- Counted as episodes, F011 has about 6 failure episodes in about 590 min and F012
+  has 1 in about 485 min.
+- If the rate were equal, 1 or fewer of those 7 episodes would fall in F012 about
+  10% of the time.
+- Both samples run the same firmware.
+
+So the drop is consistent with chance and with day-to-day network conditions. It
+is not evidence of a lasting improvement or of any software effect. The higher FPS
+(2.920 vs 2.656) is likewise uncontrolled, as Codex states.
+
+**4. Recommendation: no concrete change is justified. Continue ordinary rides on
+the unchanged firmware.**
+- The boot168 edge is by design.
+- The boot171 delay is a known P004 trade-off, costing about 7 s once in 485 min.
+- The power-transition failures are outside normal use.
+- The sole in-drive Live failure (boot171) is the same ~5 s TLS wait seen before.
+
+P007, P008 and P009 continue to show their intended behaviour. Keep the
+same-day Pi-log habit for any noticed Live failure. Reopen P004 only if
+media-delayed MQTT recovery recurs often enough to matter to JP. One case does
+not.
+
+**Disagreements:** none of substance. **Uncertainty:** phone-side state during
+power transitions, and the physical cause of beacon losses (I002), remain
+unproven.
