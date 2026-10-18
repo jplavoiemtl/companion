@@ -24,8 +24,10 @@ Started 2026-10-14. Add items as they are found, with where they came from.
   plan, Q3).
 - **Found by:** Codex design review of the companion_large plan, 2026-10-14
   (`ESP32-S3-Touch-LCD-3.5/doc/Companion_Large_review_codex.md`, Q3 caveat), confirmed by Claude.
-- **Status:** companion_large ports it unchanged (JP, 2026-10-14); improve later in both projects,
-  with bench and car comparisons against the current behavior.
+- **Status:** companion_large ported it unchanged (JP, 2026-10-14), then **replaced it with a
+  gyro-assisted filter** (companion_large S8c, 2026-10-17: real tilts 95 % in 0.9-1.5 s instead of
+  7-35 s, plus a gyro gain fix through the chip's own calibration). **Backport note with everything
+  needed: `docs/gyro_tilt_filter_backport.md`.**
 
 ## G-meter
 
