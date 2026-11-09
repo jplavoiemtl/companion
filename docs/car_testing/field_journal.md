@@ -3637,3 +3637,14 @@ not.
 **Disagreements:** none of substance. **Uncertainty:** phone-side state during
 power transitions, and the physical cause of beacon losses (I002), remain
 unproven.
+
+### Claude addendum - November 8, 2026: remote image push disabled
+
+At JP's request, the module no longer subscribes to the MQTT image topic, so camera
+detections no longer start the still-then-Live sequence. The Live button is unchanged.
+Details and restore steps: [remote_image_push_disabled.md](../remote_image_push_disabled.md).
+JP reports flashing the CAR build and confirming it works in the car on November 8, 2026. The
+log-verified deployment boundary is the first new `compiled=` stamp in the car logs.
+From then on, `MQTT_SUBSCRIBE category=image accepted=1` is misleading (an empty topic counts
+as accepted), and every Live feed comes from a button press, so Live counts and rates are not
+directly comparable with earlier rides.

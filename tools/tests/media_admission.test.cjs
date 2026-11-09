@@ -25,7 +25,7 @@ test('enumerate every production prepare/Live call site excluding comments and d
  assert.equal(hits.length,4);assert.equal(hits.filter(x=>x[1]=='prepareForRequest').length,2);assert(hits.every(x=>x[0]=='src/image/image_fetcher.cpp'));
  for(const sig of ['bool requestLatestImage(','void buttonBack_event_handler(']){const b=body(image,sig);assert(b.indexOf('logRetrievalActive()')<b.indexOf('imageBegin('));assert.match(b,/if \(!prepareForRequest\(\)\) return/);}
  const live=body(video,'bool videoStreamStart(');assert(live.indexOf('logRetrievalActive()')<live.indexOf('if (active)'));assert(live.indexOf('logRetrievalActive()')<live.indexOf('ps_malloc'));
- const ino=strip(read('companion.ino'));assert.match(ino,/requestLatestImage\(true\)/);assert.match(body(image,'void buttonLatest_event_handler('),/requestLatestImage\(\)/);
+ const ino=strip(read('companion.ino'));assert.doesNotMatch(ino,/requestLatestImage\(true\)/);/* remote push disabled: docs/remote_image_push_disabled.md */assert.match(body(image,'void buttonLatest_event_handler('),/requestLatestImage\(\)/);
 });
 test('image busy and motion handover keep their existing semantics',()=>{
  const busy=body(image,'bool imageFetcherIsBusy()');assert.doesNotMatch(busy,/logRetrieval|imageDisplayTimeoutActive|motionTriggered/);

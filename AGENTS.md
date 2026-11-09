@@ -132,10 +132,9 @@ companion (cellular) -> Synology :9835 -> esp32-image-proxy (Pi:5000) -> Node-RE
 `docs/proxy/app.py` and `docs/node-red/esp32_live_endpoint.json` are the server-side
 pieces, version-controlled here because they otherwise exist only on the Pi.
 
-**Triggers.** The Screen1 camera button starts a 60 second feed. An MQTT motion push shows
-the still for 1 second and then starts the same feed. Latest and Back are unchanged.
-The still is deliberately brief - the frame is archived by Node-RED and remains available
-via Latest, so time spent on it is live action missed.
+**Triggers.** The Screen1 camera button starts a 60 second feed. Latest and Back are unchanged.
+The automatic still-then-Live sequence on an MQTT camera push is disabled in both builds; the
+code is kept, and `docs/remote_image_push_disabled.md` explains how to put it back.
 
 **Frame size.** The feed requests `height=432`, giving 768x432 from Frigate, rotated to
 432x768 to cover the 368x448 panel. **Two rules bind this value:**

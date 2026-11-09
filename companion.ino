@@ -667,7 +667,8 @@ void callbackMqtt(char* topic, byte* payload, unsigned int length) {
             // fromNotification = true: the server publishes this after serving /esp32/new, so
             // the unit that pressed the button gets a notification for the image it already
             // has. The fetcher drops it if an image landed a moment ago.
-            requestLatestImage(true);
+            // Remote image push disabled. See docs/remote_image_push_disabled.md
+            // requestLatestImage(true);
         } else {
             diagnet::imageNotification("ignored_payload");
         }
@@ -2441,7 +2442,7 @@ void setup() {
   videoStreamInit(videoCfg);
 
   NetTopics netTopics{
-    MQTT_IMAGE_TOPIC,
+    nullptr,  // Remote image push disabled; was MQTT_IMAGE_TOPIC. See docs/remote_image_push_disabled.md
     HILO_POWER,
     HILO_ENERGY
   };
