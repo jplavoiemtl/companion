@@ -1,6 +1,7 @@
 #include "../diagnostics/diagnostics_mqtt_service.h"
 #include "../net/net_module.h"
 #include "../diagnostics/diagnostics_retrieval.h"
+#include "../ota/ota_update.h"
 #include "../diagnostics/diagnostics_operation.h"
 #include "../diagnostics/diagnostics_network.h"
 #include "image_fetcher.h"
@@ -236,9 +237,21 @@ bool imageFetcherIsBusy() {
 //***************************************************************************************************
 bool imageFetcherHasPendingDisplay() { return imageDisplayTimeoutActive || motionTriggered; }
 
+//***************************************************************************************************
+void imageFetcherCancel(const char* reason) {
+  imageEnd("cancelled", reason);
+  pendingEndpoint = nullptr;
+  cleanupImageRequest();
+  requestInProgress = false;
+  screen2TimeoutActive = false;
+  imageDisplayTimeoutActive = false;
+  motionTriggered = false;
+}
+
 static bool prepareForRequest() {
   if (netMqttLeaseHeld()) { imageEnd("cancelled","mqtt_reconnecting"); return false; }
   // Backstop only: callers must admit before imageBegin or any UI mutation.
+  if (otaActive()) { imageEnd("cancelled", "ota"); return false; }
   if (logRetrievalActive()) {
     diagnet::event("IMAGE_REFUSED", "trigger=prepare reason=download_mode path=late");
     imageEnd("cancelled", "download_mode");
@@ -287,6 +300,7 @@ void imageFetcherLoop() {
   // timeout checks in this function would otherwise act on a screen this module
   // does not currently own.
   if (videoStreamActive()) return;
+  if (otaActive()) return;  // imageFetcherCancel() already cleared any queued work
 
   // Handle asynchronous request triggering
   if (pendingEndpoint != nullptr) {
@@ -630,6 +644,10 @@ bool requestLatestImage(bool fromNotification) {
     else { diagnet::event("IMAGE_REFUSED","trigger=latest reason=mqtt_reconnecting"); netShowReconnectNotice(); }
     return false;
   }
+  if (otaActive()) {
+    if (!fromNotification) diagnet::event("IMAGE_REFUSED", "trigger=latest reason=ota");
+    return false;
+  }
   if (logRetrievalActive()) {
     if (fromNotification) diagnet::imageNotification("ignored_download_mode");
     else diagnet::event("IMAGE_REFUSED", "trigger=latest reason=download_mode");
@@ -711,6 +729,7 @@ void buttonNew_event_handler(lv_event_t* e) {
 void buttonBack_event_handler(lv_event_t* e) {
   if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
     if (netMqttLeaseHeld()) { netShowReconnectNotice(); diagnet::event("IMAGE_REFUSED","trigger=back reason=mqtt_reconnecting"); return; }
+    if (otaActive()) { diagnet::event("IMAGE_REFUSED", "trigger=history_back reason=ota"); return; }
     if (logRetrievalActive()) {
       diagnet::event("IMAGE_REFUSED", "trigger=history_back reason=download_mode");
       USBSerial.println("Back refused: download mode");

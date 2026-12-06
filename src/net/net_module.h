@@ -45,6 +45,8 @@ void netMainTick();
 bool netMqttBusy();
 bool netMqttFaulted();
 bool netMqttLeaseHeld();
+// OTA (plan 3.6): worker holds nothing. Idle counts: a never-started or idle worker never reaches Stopped.
+bool netMqttReleased();
 void netShutdown();
 void netLinkEvent(bool up); // WiFi callback, fixed metadata only
 void netShowReconnectNotice(); // main/UI only

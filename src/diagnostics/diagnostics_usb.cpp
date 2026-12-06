@@ -1,6 +1,7 @@
 #include "diagnostics_http_transfer.h"
 #include "diagnostics_inventory.h"
 #include "diagnostics_usb.h"
+#include "../ota/ota_update.h"
 #include "diagnostics_config.h"
 #include "diagnostics_reader.h"
 #include "HWCDC.h"
@@ -321,6 +322,7 @@ bool diagnosticsUsbCommand(const char* command) {
   }
   if (strncmp(command,"log ",4)) return false;
   if (diagnosticsUsbBusy()) { queueError("busy"); return true; }
+  if (otaActive()) { queueError("busy"); return true; } // No SD export during a firmware update
   Request request; uint32_t number = 0;
   if (!strcmp(command,"log list")) request = Request::List;
   else if (!strcmp(command,"log get current")) request = Request::Current;

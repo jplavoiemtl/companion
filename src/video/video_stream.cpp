@@ -1,6 +1,7 @@
 #include "../diagnostics/diagnostics_mqtt_service.h"
 #include "../net/net_module.h"
 #include "../diagnostics/diagnostics_retrieval.h"
+#include "../ota/ota_update.h"
 #include "../diagnostics/diagnostics_operation.h"
 #include "../diagnostics/diagnostics_network.h"
 #include "video_stream.h"
@@ -769,6 +770,10 @@ static void printSummary() {
 //***************************************************************************************************
 bool videoStreamStart(const char* trigger) {
     if (netMqttLeaseHeld()) { netShowReconnectNotice(); diagnet::event("LIVE_REFUSED","reason=mqtt_reconnecting"); return false; }
+  if (otaActive()) {
+    diagnet::event("LIVE_REQUEST", "trigger=%s result=refused reason=ota", trigger);
+    return false;
+  }
   if (logRetrievalActive()) {
     diagnet::event("LIVE_REQUEST", "trigger=%s result=refused reason=download_mode", trigger);
     USBSerial.println("Live refused: download mode");

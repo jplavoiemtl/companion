@@ -7,6 +7,14 @@
 #else
 #include "secrets.h"
 #endif
+// WiFi OTA login (docs/wifi_ota_plan.md 3.13). JP sets both in secrets_private.h; while either
+// is missing or empty the OTA listener stays off.
+#ifndef OTA_USERNAME
+#define OTA_USERNAME ""
+#endif
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
+#endif
 #include <Wire.h>
 #include "SensorQMI8658.hpp"
 #include <Arduino.h>
@@ -38,6 +46,8 @@
 #include "src/diagnostics/sd_diagnostics.h"
 #include "src/diagnostics/diagnostics_network.h"
 #include "src/diagnostics/diagnostics_operation.h"
+#include "src/ota/ota_update.h"
+#include "src/ota/ota_verify.h"
 
 
 // Main-task UI only. SquareLine owns layout; all status paths share text and color.
@@ -172,6 +182,9 @@ String batteryPercent = "";
 float batteryVoltage = 0.0;
 bool batteryConnected = false;
 bool vbusPresent = false;
+// Real init results for the OTA rollback health check (plan 3.11).
+bool g_pmicOk = false;
+bool g_displayOk = false;
 const unsigned long MOTION_CHECK_INTERVAL = 20;  // Motion state update interval (10ms) 10
 const unsigned long INACTIVITY_TIMEOUT = 60000;   // Touch user inactivity for going to sleep
 const unsigned long MOTION_TIMEOUT = 30000;      // Time to consider the device stationary after motion stops and send MQTT
@@ -253,11 +266,13 @@ void my_print(const char *buf) {
 
 //***************************************************************************************************
 void printMemoryStats(const char* location) {
-  USBSerial.printf("[MEM] %s - Free Heap: %d, Free PSRAM: %d, Min Free Heap: %d\n", 
+  USBSerial.printf("[MEM] %s - Free Heap: %d, Free PSRAM: %d, Min Free Heap: %d, Internal largest: %u, Internal min: %u\n",
                    location, 
                    ESP.getFreeHeap(), 
                    ESP.getFreePsram(),
-                   ESP.getMinFreeHeap());
+                   ESP.getMinFreeHeap(),
+                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 }
 
 
@@ -699,6 +714,7 @@ void callbackMqtt(char* topic, byte* payload, unsigned int length) {
 // once loop() takes over.
 //***************************************************************************************************
 void runBackgroundTick() {
+  otaVerifyKick();  // Recovery guard on a pending boot (plan 3.11); also covers setup's WiFi loops
   netMainTick();
   if (diagnosticsHealthDue()) {
     DiagnosticsHealth health;
@@ -1085,6 +1101,13 @@ bool attemptWiFiConnection() {
 
 
 //***************************************************************************************************
+// 1 s countdowns before calibration sampling. One flag per button; OTA pauses while either runs
+// (plan 3.10, v5 G).
+static bool gravityStabilizing = false;
+static bool forwardStabilizing = false;
+bool calibrationCountdownPending() { return gravityStabilizing || forwardStabilizing; }
+
+//***************************************************************************************************
 // GRAVITY TIMER CALLBACK
 // ===========================================================
 void onGravityTimerExpired(lv_timer_t * timer) {
@@ -1108,10 +1131,11 @@ void onGravityTimerExpired(lv_timer_t * timer) {
 // ===========================================================
 void gravityCalButton_event_handler(lv_event_t * e) {
     lv_event_code_t code = lv_event_get_code(e);
-    static bool isStabilizing = false;
+    bool& isStabilizing = gravityStabilizing;
 
     if (code == LV_EVENT_CLICKED) {
         if (isStabilizing) return;
+        if (otaActive()) return;  // No calibration start during a firmware update
 
         CalibState cs = calibGetState();
         if (cs == CALIB_GRAVITY_SAMPLING || 
@@ -1158,10 +1182,11 @@ void onForwardTimerExpired(lv_timer_t * timer) {
 // ===========================================================
 void forwardCalButton_event_handler(lv_event_t * e) {
     lv_event_code_t code = lv_event_get_code(e);
-    static bool isStabilizing = false;
+    bool& isStabilizing = forwardStabilizing;
 
     if (code == LV_EVENT_CLICKED) {
         if (isStabilizing) return;
+        if (otaActive()) return;  // No calibration start during a firmware update
 
         CalibState cs = calibGetState();
         if (cs == CALIB_GRAVITY_SAMPLING || 
@@ -1233,6 +1258,9 @@ void updateCalibration() {
               lv_obj_set_style_text_color(ui_calibStatusLabel, lv_color_hex(0xFF0000), LV_PART_MAIN); // Red
               lv_bar_set_value(ui_calibProgressBar, 0, LV_ANIM_OFF);
           }
+          // The computation leaves DONE or ERROR; record it so CASE 3 does not
+          // replace "Computation Failed" on the next pass.
+          currentState = calibGetState();
       } 
       
       // --- CASE 3: Error Occurred ---
@@ -1500,6 +1528,22 @@ void adcOff() {
 
 
 //***************************************************************************************************
+// Fresh VBUS reading for the OTA module: 1 present, 0 absent, -1 unknown. pmic.isVbusIn() hides
+// I2C errors (a failed read looks like a set bit), so read both status registers directly
+// (plan 3.3). Main task only, like every i2c_mutex user.
+int readVbusChecked() {
+  if (!i2c_mutex || xSemaphoreTakeRecursive(i2c_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return -1;
+  const int status1 = pmic.readRegister(XPOWERS_AXP2101_STATUS1);
+  const int status2 = pmic.readRegister(XPOWERS_AXP2101_STATUS2);
+  xSemaphoreGiveRecursive(i2c_mutex);
+  if (status1 < 0 || status2 < 0) return -1;
+  const bool vbusGood = status1 & (1 << 5);
+  const bool vbusIn = (status2 & (1 << 3)) == 0;
+  return vbusGood && vbusIn ? 1 : 0;
+}
+
+
+//***************************************************************************************************
 void updatePowerStatus() {
   static bool prevVbusPresent = false;  // Track previous state to detect transitions
   
@@ -1562,6 +1606,26 @@ void updateBatteryInfo() {
 
 
 //***************************************************************************************************
+// One composer for the voltage label: the battery voltage, plus the IP while the update page is
+// reachable ("4.11V - 172.20.10.2"), the IP alone without a battery (OTA plan 3.9). Runs on every
+// call, outside updateBatteryInfoUI()'s early return, so IP and listener changes show at once.
+static void updateVoltageLabel() {
+  static float shownVoltage = -1.0f;
+  static char shown[40] = "\x01";  // Never equal to the first composition
+  if (fabsf(batteryVoltage - shownVoltage) > 0.01f) shownVoltage = batteryVoltage;
+  const char* ip = otaVisibleIp();
+  char text[40];
+  if (batteryConnected && ip) snprintf(text, sizeof(text), "%.2fV - %s", shownVoltage, ip);
+  else if (batteryConnected) snprintf(text, sizeof(text), "%.2fV", shownVoltage);
+  else snprintf(text, sizeof(text), "%s", ip ? ip : "");
+  if (strcmp(text, shown)) {
+    strcpy(shown, text);
+    lv_label_set_text(ui_labelBatteryVoltage, text);
+  }
+}
+
+
+//***************************************************************************************************
 /**
  * @brief Updates the LVGL labels with the latest battery information.
  *
@@ -1578,6 +1642,8 @@ void updateBatteryInfoUI() {
   static String prevUiPercent = "";
   static float prevUiVoltage = -1.0f;
   static String prevUiStatus = "";
+
+  updateVoltageLabel();
 
   // Get the current charging state with mutex protection
   bool isCharging = false;
@@ -1645,17 +1711,8 @@ void updateBatteryInfoUI() {
       prevUiPercent = batteryPercent;
   }
 
-  // Update Voltage Label
-  if (abs(batteryVoltage - prevUiVoltage) > 0.01) {
-    char voltageBuffer[8]; // Buffer for "x.xxV"
-    if (batteryConnected) {
-      snprintf(voltageBuffer, sizeof(voltageBuffer), "%.2fV", batteryVoltage);
-      lv_label_set_text(ui_labelBatteryVoltage, voltageBuffer);
-    } else {
-       lv_label_set_text(ui_labelBatteryVoltage, ""); // Show placeholder
-    }
-    prevUiVoltage = batteryVoltage;
-  }
+  // Voltage label: updateVoltageLabel() above
+  if (abs(batteryVoltage - prevUiVoltage) > 0.01) prevUiVoltage = batteryVoltage;
 
   // Update Status Label and Color
   if (currentStatus != prevUiStatus) {
@@ -1684,6 +1741,8 @@ void updateBatteryInfoUI() {
 void updateConnectionStatusUI() {
     static int prev_wifi_status = -1;
     static bool prev_mqtt_status = false;
+
+    if (otaActive()) return;  // MQTT is stopped on purpose during a firmware update
 
     // Get the current status
     int current_wifi_status = WiFi.status();
@@ -1784,6 +1843,7 @@ void activity_event_handler(lv_event_t * e) {
 
 //***************************************************************************************************
 void goToDeepSleep() {
+  otaPowerDown();  // Safe no-op before otaInit()
   logRetrievalUiPowerDown();
   netShutdown();
   diagnet::event("POWER_DECISION", "action=sleep moving=%u usb=%u idle_ms=%lu", g_isCurrentlyMoving, vbusPresent, millis()-lastActivityTime);
@@ -1827,6 +1887,7 @@ void goToDeepSleep() {
 
 //***************************************************************************************************
 void goToShutdown() {
+  otaPowerDown();  // Safe no-op before otaInit()
   logRetrievalUiPowerDown();
   netShutdown();
   diagnet::event("POWER_DECISION", "action=shutdown moving=%u usb=%u idle_ms=%lu", g_isCurrentlyMoving, vbusPresent, millis()-lastActivityTime);
@@ -1934,11 +1995,12 @@ void myCalibMqttSender(const char* topic, const char* payload) {
  * Configures charging, voltage rails, and ADC
  */
 void initPMIC() {
-    if (!pmic.init()) {
+    g_pmicOk = pmic.init();
+    if (!g_pmicOk) {
         USBSerial.println("ERROR: PMIC AXP2101 failed to initialize!");
+    } else {
+        USBSerial.println("PMIC init OK.");
     }
-    
-    USBSerial.println("PMIC init OK.");
 
     // This is required to clear stale hardware flags inside the PMIC after a
     // warm boot from full shutdown. It is harmless on other boot types.
@@ -2016,7 +2078,8 @@ void initTouch() {
  * Sets up display controller and basic configuration
  */
 void initDisplay() {
-    if (!gfx->begin(DISPLAY_QSPI_HZ)) {
+    g_displayOk = gfx->begin(DISPLAY_QSPI_HZ);
+    if (!g_displayOk) {
       USBSerial.printf("ERROR: Display initialization failed at %ld Hz QSPI\n",
                        static_cast<long>(DISPLAY_QSPI_HZ));
     } else {
@@ -2143,6 +2206,10 @@ void initUIHandlers() {
     lv_obj_add_flag(ui_labelMotionIcon3, LV_OBJ_FLAG_HIDDEN);  // Start hidden     
     
     USBSerial.println("  Motion icon configured");
+
+    // Room for "4.11V - <IP>" between the percent label and the motion icon (OTA plan 3.9).
+    // Runtime alignment only; the SquareLine files are unchanged.
+    lv_obj_align(ui_labelBatteryVoltage, LV_ALIGN_LEFT_MID, 160, -167);
 
     // --- Override default Back Button behavior ---
     // Remove the default generated event handler
@@ -2350,7 +2417,8 @@ void setup() {
   // Debug output may be dropped; the paced log protocol checks every write.
   USBSerial.setTxTimeoutMs(1);
 #endif
-  USBSerial.printf("[BUILD] core=%s expander=%s\n", ESP_ARDUINO_VERSION_STR,
+  USBSerial.printf("[BUILD] fw=%s %s %s core=%s expander=%s\n", FW_VERSION, __DATE__, __TIME__,
+                   ESP_ARDUINO_VERSION_STR,
                    COMPANION_ADAFRUIT_EXPANDER ? "Adafruit_XCA9554" : "ESP32_IO_Expander");
 
   // Boot banner. The CPU frequency is logged deliberately: the profile changed
@@ -2362,6 +2430,7 @@ void setup() {
 
   diagnosticsProbeInit();  // Identical probes retained for the Stage 1 comparison.
   diagnosticsInitEarly();  // Internal-stack NVS and RTC capture; no SD access here.
+  otaVerifyEarly();        // Rollback state; arms the recovery guard on a pending boot (3.11)
 
   // delay(3000); // Allow time for Serial to initialize and see debug messages
   i2c_mutex = xSemaphoreCreateRecursiveMutex();
@@ -2461,6 +2530,7 @@ void setup() {
   netInit(netCfg);
 
   initIMU();  // Initialize IMU/Motion Sensor  
+  otaVerifySetHealth(g_pmicOk, g_displayOk, true);  // initIMU() halts on failure
 
   initBattery();  // Initialize Battery Monitoring
 
@@ -2495,6 +2565,18 @@ void setup() {
   finalizeSetup();
   diagnosticsSetupComplete();
   logRetrievalUiInit(); // Build once and arm panel entry only after setup.
+
+  OtaConfig otaCfg{
+    OTA_USERNAME,
+    OTA_PASSWORD,
+#ifdef CAR
+    true
+#else
+    false
+#endif
+  };
+  otaInit(otaCfg);
+  otaVerifySetupComplete(); // The 60 s health window starts now
 }
 
 
@@ -2522,6 +2604,9 @@ void loop() {
   // phase of setup() belongs in runBackgroundTick, not here.
   runBackgroundTick();
   { diagop::Block span("calibration"); updateCalibration(); }  // Calibration UI logic (only has effect on the calibration screen)
+  otaVerifyKick();
+  otaVerifyLoop();
+  otaLoop();  // After LVGL and calibration (plan 3.10). Never in runBackgroundTick().
 
   // --- Task 2-pre: Periodic WiFi retry when boot connection failed ---
   // attemptWiFiConnection() gates WiFi.begin() on a successful async scan, so
@@ -2531,7 +2616,7 @@ void loop() {
   // every WIFI_RETRY_INTERVAL_MS, alternating primary/secondary so HOME mode
   // recovers regardless of which network comes back first. WiFi.begin() is
   // non-blocking (~10 ms), so the UI is unaffected.
-  if (!g_wifiUpAtBoot && WiFi.status() != WL_CONNECTED) {
+  if (!g_wifiUpAtBoot && WiFi.status() != WL_CONNECTED && !otaActive()) {
     static unsigned long lastWifiRetryTime = 0;
     static bool tryPrimaryNext = true;
     constexpr unsigned long WIFI_RETRY_INTERVAL_MS = 30000;  // 30 s
@@ -2554,7 +2639,7 @@ void loop() {
   }
 
   // Configure once after a late link or deferred initial SSID selection.
-  if (!g_mqttConfiguredFromWifi && WiFi.status() == WL_CONNECTED) {
+  if (!g_mqttConfiguredFromWifi && WiFi.status() == WL_CONNECTED && !otaActive()) {
     configureMqttFromJoinedWifi(0, false);
   }
 
@@ -2577,7 +2662,7 @@ void loop() {
   videoStreamLoop();
 
   // --- Task 4b: Screen Memory Update (30s debounce for NVS save) ---
-  { diagop::Block span("screen_nvs"); screenMemoryUpdate(); }
+  if (!otaActive()) { diagop::Block span("screen_nvs"); screenMemoryUpdate(); }  // No NVS write during an update
 
   // --- Task 8: Transmit motion MQTT if connected ---
   if (ENABLE_MOTION_MQTT && g_isCurrentlyMoving && netIsMqttConnected()) {
@@ -2599,7 +2684,7 @@ void loop() {
   // In normal operation mode - check for inactivity to trigger sleep/shutdown 
 
   // --- Task 10: Check for user inactivity to trigger deep sleep if allowed to sleep ---
-  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT && allowSleep) {
+  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT && allowSleep && !otaActive()) {
       
       if (usbWasEverPresent && !vbusPresent) {
           // USB was present and now lost - apply grace period logic
@@ -2631,7 +2716,7 @@ void loop() {
   #else
   // In TEST_POWER mode - with USB power and no battery to test power states
   // --- Task 10: Check for user inactivity to trigger deep sleep or shutdown ---
-  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT) {
+  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT && !otaActive()) {
       if (!g_isCurrentlyMoving) {
           // No touch for 30s AND stationary → SHUTDOWN to save max power
           shutdownInitiated = true;

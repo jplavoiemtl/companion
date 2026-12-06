@@ -28,6 +28,7 @@ const char* readable(const char* reason) {
   if (!strcmp(reason,"image_busy") || !strcmp(reason,"live_busy") || !strcmp(reason,"display_pending")) return "Wait for the image or video to finish.";
   if (!strcmp(reason,"retrieval_busy")) return "Wait for the current download to finish.";
   if (!strcmp(reason,"calibration_busy")) return "Wait for calibration to finish.";
+  if (!strcmp(reason,"ota_busy")) return "Firmware update in progress.";
   if (!strcmp(reason,"logger_closing") || !strcmp(reason,"logger_unavailable")) return "Log storage is not ready.";
   if (!strcmp(reason,"interface_required") || !strcmp(reason,"interface_changed")) return "Connect using the iPhone hotspot.";
   if (!strcmp(reason,"idle_timeout")) return "Download mode closed after inactivity.";
@@ -45,10 +46,6 @@ void showNotice(lv_obj_t* label, const char* reason) {
   if (visibleNotice) lv_obj_add_flag(visibleNotice,LV_OBJ_FLAG_HIDDEN);
   visibleNotice = label; noticeAt = lv_tick_get();
   setText(label,readable(reason)); lv_obj_clear_flag(label,LV_OBJ_FLAG_HIDDEN);
-}
-bool calibrationBusy() {
-  const CalibState state = calibGetState();
-  return state == CALIB_GRAVITY_SAMPLING || state == CALIB_FORWARD_SAMPLING || state == CALIB_READY_TO_COMPUTE;
 }
 void requestPanel() {
   if (calibrationBusy()) { showNotice(calibrationNotice,"calibration_busy"); return; }

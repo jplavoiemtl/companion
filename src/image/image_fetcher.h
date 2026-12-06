@@ -31,6 +31,9 @@ bool requestLatestImage(bool fromNotification = false);
 bool imageFetcherIsBusy();
 // Separate from fetch busy: preserves MQTT retry-deferral semantics.
 bool imageFetcherHasPendingDisplay();
+// Main task. Closes the still transport and clears any queued request, motion handover and
+// display state (OTA start, plan 3.6). The caller then leaves Screen 2.
+void imageFetcherCancel(const char* reason);
 
 // Shared TLS client.
 //

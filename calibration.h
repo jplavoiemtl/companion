@@ -70,6 +70,9 @@ void calibStartForward();
 // Abort any ongoing calibration step and reset accumulators.
 void calibAbort();
 
+// Sampling or waiting for the computation. Shared by the log download and the OTA pause.
+bool calibrationBusy();
+
 // ----------------------------------------------------------------------------
 // MAIN LOOP UPDATE
 // ----------------------------------------------------------------------------

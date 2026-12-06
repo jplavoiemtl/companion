@@ -622,7 +622,21 @@ void calibUpdate(const float accel[3]) {
 // ============================================================================
 // COMPUTE ROTATION MATRIX
 // ============================================================================
+// Every failure return of the computation must leave CALIB_ERROR: staying at
+// CALIB_READY_TO_COMPUTE kept calibrationBusy() true forever (OTA plan v5 F).
+static bool computeRotationImpl();
 bool calibComputeRotation() {
+  if (computeRotationImpl()) return true;
+  g_state = CALIB_ERROR;
+  return false;
+}
+
+bool calibrationBusy() {
+  return g_state == CALIB_GRAVITY_SAMPLING || g_state == CALIB_FORWARD_SAMPLING ||
+         g_state == CALIB_READY_TO_COMPUTE;
+}
+
+static bool computeRotationImpl() {
   if (!g_hasGravity || !g_hasForward) {
     Serial.println("[Calib] Cannot compute rotation: missing gravity or forward.");
     return false;

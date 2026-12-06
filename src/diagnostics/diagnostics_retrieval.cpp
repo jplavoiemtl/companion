@@ -6,6 +6,7 @@
 #include "diagnostics_network.h"
 #include "../image/image_fetcher.h"
 #include "../video/video_stream.h"
+#include "../ota/ota_update.h"
 #include <esp_timer.h>
 #include <WiFi.h>
 #include "HWCDC.h"
@@ -44,6 +45,7 @@ void report(const char* result) {
 }
 const char* entryRefusal() {
   if (mode != Mode::Off) return "not_off";
+  if (otaActive()) return "ota_busy";
   if (netMqttLeaseHeld()) return "mqtt_reconnecting";
   if (!vbusPresent) return "usb_power_required";
   if (diagnosticsStorageClosing()) return "logger_closing";
@@ -64,6 +66,8 @@ RetrievalEntry logRetrievalEnter(RetrievalOrigin origin) {
     diagnet::event("RETRIEVAL_MODE", "action=enter trigger=%s reason=%s result=refused", originName(origin), reason);
     report("refused"); return {false, reason};
   }
+  // Port 80 handoff (OTA plan 3.5): close the OTA listener and client before the worker binds.
+  otaReleasePort80();
   entryOrigin = origin;
   mode = Mode::Starting;
   activityAt = nowMs(); linkUp = true; lastReason = "requested"; releaseWarned = false;

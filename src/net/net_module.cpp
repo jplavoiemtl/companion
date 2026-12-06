@@ -4,6 +4,7 @@
 #include "../image/image_fetcher.h"
 #include "../video/video_stream.h"
 #include "../diagnostics/diagnostics_retrieval.h"
+#include "../ota/ota_update.h"
 #include <lvgl.h>
 #include <esp_timer.h>
 #include "../diagnostics/diagnostics_probes.h"
@@ -228,7 +229,7 @@ void netConfigureMqttClient(int connection) {
     connection,benchPhase==BenchPhase::Outage ? "test" : "real",activePort,isSecurePort(activePort));
 }
 void netCheckMqtt(bool bypassRateLimit) {
-  if(!initialized || !configuredConnection || giveUp || netIsMqttConnected() || netMqttBusy()) return;
+  if(!initialized || !configuredConnection || giveUp || otaActive() || netIsMqttConnected() || netMqttBusy()) return;
   if(!bypassRateLimit && millis()-lastMqttAttempt<MQTT_RECONNECT_INTERVAL) return;
   const bool testAttempt=benchPhase==BenchPhase::Outage;
   // Snapshot BEFORE request so a concurrent link drop is not absorbed into the baseline.
@@ -249,6 +250,11 @@ int netMqttState() { return mqttowner::view().state; }
 bool netMqttBusy() { const auto state=mqttowner::view(); return state.busy || state.lease; }
 bool netMqttFaulted() { return mqttowner::view().phase==mqttowner::Phase::Fault; }
 bool netMqttLeaseHeld() { return mqttowner::view().lease; }
+bool netMqttReleased() {
+  const auto state=mqttowner::view();
+  return !state.busy && !state.lease && !state.connected &&
+    (state.phase==mqttowner::Phase::Idle || state.phase==mqttowner::Phase::Stopped);
+}
 void netShutdown() { clearLinkRetry(); mqttowner::invalidate(true); }
 bool netPublish(const char* topic,const char* payload,const char* category,const char* trigger) {
   if(!topic) return false;
@@ -283,7 +289,7 @@ void netMainTick() {
   static bool inTick=false;
   if(inTick) return; inTick=true;
   mqttowner::arbitrate(!imageFetcherIsBusy() && !videoStreamActive() &&
-    !imageFetcherHasPendingDisplay() && !logRetrievalActive());
+    !imageFetcherHasPendingDisplay() && !logRetrievalActive() && !otaActive());
   static uint32_t sampledAt=0;
   if(mqttowner::view().busy && millis()-sampledAt>=20) { mqttowner::sample(); sampledAt=millis(); }
   auto state=mqttowner::view();
