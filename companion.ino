@@ -2433,6 +2433,12 @@ void setup() {
   otaVerifyEarly();        // Rollback history and expected slot (guard armed at the top of setup)
   // Build tag on the SD log, whether or not OTA is enabled (code review #10).
   diagnet::event("OTA_BUILD", "version=\"%s\" slot=%s", FW_BUILD, otaVerifyRunningSlot());
+#if OTA_TEST_HANG
+  // Plan test 18 only, never in a normal build: freeze in setup() with no guard kick. The
+  // recovery guard must restart the board within 90 s and the bootloader roll back.
+  USBSerial.println("[TEST] OTA_TEST_HANG: frozen in setup()");
+  for (;;) delay(1000);
+#endif
 
   // delay(3000); // Allow time for Serial to initialize and see debug messages
   i2c_mutex = xSemaphoreCreateRecursiveMutex();
@@ -2588,6 +2594,17 @@ void setup() {
 void loop() {
   diagop::Loop diagnosticLoop;
   static bool shutdownInitiated = false;
+
+#if OTA_TEST_CRASH
+  // Plan test 16 only, never in a normal build (set with --build-property, see the plan):
+  // a crash 10 s into loop(), before the 60 s health check confirms this image.
+  static const uint32_t crashAtMs = millis() + 10000;
+  if (millis() >= crashAtMs) {
+    USBSerial.println("[TEST] OTA_TEST_CRASH: abort() before the image is confirmed");
+    USBSerial.flush();
+    abort();
+  }
+#endif
 
   // --- GATEKEEPER: Check for shutdown FIRST ---
   if (shutdownInitiated) {

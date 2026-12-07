@@ -9,7 +9,19 @@
 // download running. Main task only, except the safety timer callback (esp_restart() only).
 
 // Firmware version shown in the boot log, the SD log and the status page (plan 3.13).
+#ifndef OTA_TEST_CRASH
+#define OTA_TEST_CRASH 0   // Plan test 16 build only: -DOTA_TEST_CRASH=1
+#endif
+#ifndef OTA_TEST_HANG
+#define OTA_TEST_HANG 0    // Plan test 18 build only: -DOTA_TEST_HANG=1
+#endif
+#if OTA_TEST_CRASH
+#define FW_VERSION "2026.12-ota1-TEST16-crash"
+#elif OTA_TEST_HANG
+#define FW_VERSION "2026.12-ota1-TEST18-hang"
+#else
 #define FW_VERSION "2026.12-ota1"
+#endif
 // Version plus build date and time. Use it only in companion.ino, which passes it to the OTA module:
 // one translation unit, so the boot line, the SD log and the status page always agree (review #10).
 #define FW_BUILD FW_VERSION " " __DATE__ " " __TIME__

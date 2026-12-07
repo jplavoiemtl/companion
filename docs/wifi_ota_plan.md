@@ -1,6 +1,6 @@
 # companion WiFi OTA Plan: Firmware Update from the iPhone
 
-Version 6, 2026-12-06. Status: **implemented, code review fixes applied, bench tests next** on branch `feature/wifi-ota`.
+Version 6, 2026-12-07. Status: **implemented, code review fixes applied, bench tests in progress** (section 12) on branch `feature/wifi-ota`.
 
 - v2: updates on USB power only (JP).
 - v3: JP's answers to Q1-Q4: IP next to the battery voltage (3.9), port 80, OTA paused during a
@@ -531,3 +531,22 @@ core 3.3.11. JP accepted all items (C = Codex, N = Neon).
 | 17 | Credential check rejected any value containing "your" or "change" | C F12, N F8 | Rejected only when empty, starting with "your" or "change", or containing `<` or `>` |
 | 18 | Label width not checked against LVGL 8.4 (the prompt named the 9.6 folder) | C | Bench check: "4.11V - IP" must fit beside the icons (test 1) |
 | 19 | **Found on the bench, 2026-12-07** (first iPhone update): every update failed "MD5 Check Failed" after all 2,349,072 bytes arrived. ElegantOTA 3.1.7's page passes an `ArrayBuffer` to the `md5` package, which hashes the same bytes for any file (`441018525208457705bf09a8ee3c1093` for both the firmware and "hello world", reproduced with the page's own code in Node). companion_large never saw it: 3.1.7 calls `setMD5()` before `begin()`, which clears it | Bench | The `hash` parameter is ignored. Integrity is still checked by `esp_ota_set_boot_partition()` at `Update.end()` (image checksum and SHA-256). The failed attempt itself showed the failure path works: overlay, SD log closed, restart on the old firmware, loop stack minimum 4,072 bytes free |
+
+## 12. Bench results (2026-12-07)
+
+Bench module on USB (COM4), iPhone hotspot, Safari on the iPhone. Serial watched by Claude; the SD
+log downloaded over USB with `tools/usb_log_get.ps1` (`log get current`, size and CRC-32 checked).
+
+| Test | Result |
+|------|--------|
+| 1, 14 | **Pass.** USB flash, IP on the dashboard label, "4.11V - IP" fits (JP) |
+| 2 (first part) | **Pass** after item 19: app0 to app1, `pending`, then `valid` after 60 s; loop stack minimum 4,216 bytes free, largest internal block about 39 KB during the session |
+| 16 | **Pass.** Fresh USB flash of `2026.12-ota1 Dec 7 2026 13:10:09` (boot 183, app0, `last_invalid=none`). OTA of the `-DOTA_TEST_CRASH=1` build `2026.12-ota1-TEST16-crash` (2,348,784 bytes, stack minimum 3,992). Boot 184: app1 `pending`, guard armed, `abort()` 10 s after setup. Boot 185 (`reset=panic`, about 21 s later): app0 `valid`, `last_invalid=app1`, `OTA_VERIFY state=rolled_back slot=app0 from=app1`; `/` showed "Last rollback: from app1 (this boot)". After a power cycle: `rolled_back_now=0`, `/` shows "from app1" without "(this boot)". The never-confirmed USB slot works as the fallback (Codex's first-OTA question) |
+
+Test builds: `OTA_TEST_CRASH` (test 16) and `OTA_TEST_HANG` (test 18) default to 0 in
+`ota_update.h` and are set only with
+`--build-property "compiler.cpp.extra_flags=-DOTA_TEST_CRASH=1"` (or `-DOTA_TEST_HANG=1`). Each
+renames `FW_VERSION` (`-TEST16-crash`, `-TEST18-hang`) so a test build cannot pass for a normal one.
+
+Note: the `compiled=` field of the SD `BOOT` line is the compile time of the logging file, not of the
+firmware, and can be older; `OTA_BUILD` carries the real build.
