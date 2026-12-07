@@ -8,6 +8,8 @@
 #include <Update.h>
 #include <esp_timer.h>
 #include <esp_ota_ops.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <lvgl.h>
 #include <string.h>
 #include <ctype.h>
@@ -38,6 +40,7 @@ constexpr uint32_t VBUS_CHECK_MS = 500;
 constexpr uint32_t BIND_RETRY_MS = 5000;
 constexpr uint32_t IP_REFRESH_MS = 1000;
 constexpr uint32_t RESULT_SHOW_MS = 1500;
+constexpr size_t MIN_IMAGE_BYTES = 4096;             // Shorter files underflow Updater (code review #3)
 
 // begin() returns void and a failed bind leaves the server silently closed; the upload object
 // exists only for multipart requests (a raw POST would make upload() dereference null).
@@ -61,6 +64,7 @@ bool bindFailedReported = false;
 char ip[16] = "";
 uint32_t ipCheckedMs = 0;
 esp_timer_handle_t safetyTimer = nullptr;
+esp_timer_handle_t parseGuard = nullptr;   // Same restart, around each request outside a session (#5)
 
 // --- Session (from /ota/start; every exit from Armed on is a restart) ---
 uint32_t sessionStartMs = 0;
@@ -83,25 +87,18 @@ lv_obj_t* overlayLabel = nullptr;
 
 void safetyExpired(void*) { esp_restart(); }  // Only this: no serial, logger, LVGL, I2C, Update
 
-bool containsNoCase(const char* text, const char* word) {
-  const size_t n = strlen(word);
-  for (const char* p = text; *p; ++p) {
-    size_t i = 0;
-    while (i < n && p[i] && tolower((unsigned char)p[i]) == word[i]) ++i;
-    if (i == n) return true;
+bool startsWithNoCase(const char* text, const char* word) {
+  for (; *word; ++text, ++word) {
+    if (!*text || tolower((unsigned char)*text) != *word) return false;
   }
-  return false;
+  return true;
 }
 
 // Empty would silently disable ElegantOTA's login; template placeholders are not credentials.
+// Only the start of the value is checked, so a real password may contain these words (#17).
 bool credentialUsable(const char* value) {
-  return value && value[0] && !containsNoCase(value, "your") && !containsNoCase(value, "change");
-}
-
-bool validMd5(const String& hash) {
-  if (hash.length() != 32) return false;
-  for (size_t i = 0; i < 32; ++i) if (!isxdigit((unsigned char)hash[i])) return false;
-  return true;
+  return value && value[0] && !startsWithNoCase(value, "your") && !startsWithNoCase(value, "change") &&
+         !strchr(value, '<') && !strchr(value, '>');
 }
 
 bool calibrationPaused() { return calibrationBusy() || calibrationCountdownPending(); }
@@ -141,10 +138,11 @@ void showOverlay(const char* text) {
   lv_refr_now(NULL);
 }
 
+// No String per refresh (#12). 0.0.0.0 (DHCP not done) hides the address.
 void refreshIp() {
-  const String text = WiFi.localIP().toString();
-  strncpy(ip, text.c_str(), sizeof(ip) - 1);
-  ip[sizeof(ip) - 1] = 0;
+  const IPAddress addr = WiFi.localIP();
+  if (static_cast<uint32_t>(addr) == 0) ip[0] = 0;
+  else snprintf(ip, sizeof(ip), "%u.%u.%u.%u", addr[0], addr[1], addr[2], addr[3]);
   ipCheckedMs = millis();
 }
 
@@ -168,19 +166,17 @@ void openListener() {
 }
 
 void closeListener(const char* reason) {
+  if (state != State::Listening) return;  // Off: already closed (a failed bind closes itself)
   // WebServer::stop() closes only the listening socket; drop the accepted client first.
   server.dropClient();
   server.stop();
-  if (state == State::Listening) {
-    state = State::Off;
-    USBSerial.printf("[OTA] listener closed (%s)\n", reason);
-    diagnet::event("OTA_LISTEN", "result=closed reason=%s", reason);
-  }
+  state = State::Off;
+  USBSerial.printf("[OTA] listener closed (%s)\n", reason);
+  diagnet::event("OTA_LISTEN", "result=closed reason=%s", reason);
 }
 
 void sendText(int code, const char* text) {
-  server.sendHeader("Cache-Control", "no-store");
-  server.sendHeader("Connection", "close");
+  server.sendHeader("Cache-Control", "no-store");  // The core adds Connection: close itself
   server.send(code, "text/plain", text);
 }
 
@@ -219,9 +215,12 @@ bool sessionDeadlinePassed() { return millis() - sessionStartMs >= SESSION_MS; }
 
 [[noreturn]] void performRestart() {
   const bool ok = committed && !failReason;
-  diagnet::event("OTA_END", "result=%s bytes=%u error=%u", ok ? "success" : failReason,
-                 unsigned(bytesReceived), unsigned(updateError));
-  USBSerial.printf("[OTA] end: %s, %u bytes\n", ok ? "success" : failReason, unsigned(bytesReceived));
+  // Lowest free loop stack since boot, in bytes: covers the start and upload handlers (#14).
+  const unsigned stackMin = unsigned(uxTaskGetStackHighWaterMark(nullptr));
+  diagnet::event("OTA_END", "result=%s bytes=%u error=%u stack_min=%u", ok ? "success" : failReason,
+                 unsigned(bytesReceived), unsigned(updateError), stackMin);
+  USBSerial.printf("[OTA] end: %s, %u bytes, loop stack min %u\n", ok ? "success" : failReason,
+                   unsigned(bytesReceived), stackMin);
   server.dropClient();
   server.stop();  // No more requests serviced while Restarting
   netShutdown();  // Idempotent; already requested at /ota/start
@@ -277,13 +276,12 @@ void handleRoot() {
            "<!doctype html><html><head><meta charset=utf-8>"
            "<meta name=viewport content='width=device-width,initial-scale=1'>"
            "<title>companion</title></head><body style='font-family:sans-serif'>"
-           "<h2>companion</h2><p>Build: %s %s %s<br>Build type: %s<br>Running slot: %s<br>"
+           "<h2>companion</h2><p>Build: %s<br>Build type: %s<br>Running slot: %s<br>"
            "Firmware state: %s<br>Last rollback: %s<br>USB power: %s</p>"
            "<p><a href='/update'>Update firmware</a></p></body></html>",
-           FW_VERSION, __DATE__, __TIME__, cfg.carBuild ? "CAR" : "HOME", otaVerifyRunningSlot(),
+           cfg.build, cfg.carBuild ? "CAR" : "HOME", otaVerifyRunningSlot(),
            otaVerifyStateName(), rollback, vbusPresent ? "yes" : "no");
   server.sendHeader("Cache-Control", "no-store");
-  server.sendHeader("Connection", "close");
   server.send(200, "text/html", page);
 }
 
@@ -309,15 +307,15 @@ void handleStart() {
     diagnet::event("OTA_REFUSED", "stage=start reason=%s", vbus == 0 ? "usb_power_required" : "usb_power_unknown");
     return sendText(409, vbus == 0 ? "USB power required" : "USB power reading failed, retry");
   }
-  if (server.hasArg("mode") && server.arg("mode") != "fr") {
-    diagnet::event("OTA_REFUSED", "stage=start reason=filesystem_mode");
-    return sendText(400, "Filesystem updates are not supported");
+  if (server.arg("mode") != "fr") {  // Required; ElegantOTA's page always sends it (#11)
+    diagnet::event("OTA_REFUSED", "stage=start reason=mode");
+    return sendText(400, "Only firmware updates are supported");
   }
-  String hash;
-  if (server.hasArg("hash")) {
-    hash = server.arg("hash");
-    if (!validMd5(hash)) return sendText(400, "MD5 parameter invalid");
-  }
+  // The "hash" parameter is ignored. ElegantOTA 3.1.7's page passes an ArrayBuffer to its MD5
+  // function, which hashes the same few bytes for every file (bench 2026-12-07: every update
+  // failed "MD5 Check Failed"; companion_large never checked it because 3.1.7 called setMD5()
+  // before begin(), which clears it). Integrity is still checked: Update.end() ends in
+  // esp_ota_set_boot_partition(), which verifies the whole image checksum and SHA-256.
   // Checked before anything stops (v5 J).
   if (esp_timer_start_once(safetyTimer, SAFETY_US) != ESP_OK) {
     diagnet::event("OTA_REFUSED", "stage=start reason=safety_timer");
@@ -333,22 +331,25 @@ void handleStart() {
   updateError = 0;
   updateErrorText[0] = 0;
   USBSerial.println("[OTA] start accepted");
-  diagnet::event("OTA_BEGIN", "stage=start md5=%u", hash.length() ? 1u : 0u);
+  diagnet::event("OTA_BEGIN", "stage=start");
 
   stopProducers();
   if (!waitMqttReleased()) {
     failSession("mqtt_not_released");
     return sendText(503, "Could not stop MQTT, restarting");
   }
+  // The MQTT wait can last 18 s: USB power is read again before anything is erased (#2).
+  lastVbusCheckMs = millis();
+  if (!sessionPowerOk()) return sendText(409, "USB power lost, restarting");
   if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
     failSession("begin_failed");
     return sendText(500, updateErrorText[0] ? updateErrorText : "Update could not start");
   }
-  // After begin(): begin() clears the expected MD5 (ElegantOTA 3.1.7's order lost it).
-  if (hash.length() && !Update.setMD5(hash.c_str())) {
-    failSession("md5_invalid");
-    return sendText(400, "MD5 parameter invalid");
-  }
+#ifndef UPDATE_NOCRYPT
+  // The default AUTO mode treats a file without the image magic byte as encrypted and reports
+  // "Decryption error"; plain images only, so a bad file reports "Wrong Magic Byte" (#4).
+  Update.setCryptMode(U_AES_DECRYPT_NONE);
+#endif
   showOverlay("Updating firmware...\nKeep USB power connected");
   diagnet::event("OTA_BEGIN", "stage=armed");
   sendText(200, "OK");
@@ -371,6 +372,10 @@ void handleUploadData() {
         progressShownMs = millis();
         USBSerial.println("[OTA] upload accepted");
         diagnet::event("OTA_UPLOAD", "result=accepted");
+        // Fresh power reading before the first write (plan 3.3, #2); the 500 ms cadence starts here.
+        lastVbusCheckMs = millis();
+        if (sessionDeadlinePassed()) { failSession("deadline"); server.dropClient(); }
+        else if (!sessionPowerOk()) server.dropClient();
       } else {
         diagnet::event("OTA_REFUSED", "stage=upload reason=%s",
                        state == State::Armed ? "login_or_update" : "no_session");
@@ -421,7 +426,7 @@ void handleUploadDone() {
   completionRan = true;
   if (!failReason) {
     if (!fileComplete) failSession("upload_incomplete");
-    else if (bytesReceived == 0) failSession("empty_file");  // end() with a null header buffer
+    else if (bytesReceived < MIN_IMAGE_BYTES) failSession("file_too_small");  // #3
     else if (sessionDeadlinePassed()) failSession("deadline");
     else if (sessionPowerOk() && (vbusUnknownStreak == 0 || sessionPowerOk())) {
       // Last check before the boot slot switch (3.3 limit, v5 J).
@@ -467,6 +472,13 @@ void otaInit(const OtaConfig& config) {
     safetyTimer = nullptr;  // Starts are refused without it
     USBSerial.println("[OTA] safety timer not created; updates will be refused");
   }
+  const esp_timer_create_args_t guardArgs = { .callback = &safetyExpired, .arg = nullptr,
+                                              .dispatch_method = ESP_TIMER_TASK, .name = "ota_parse",
+                                              .skip_unhandled_events = true };
+  if (esp_timer_create(&guardArgs, &parseGuard) != ESP_OK) {
+    parseGuard = nullptr;
+    USBSerial.println("[OTA] parse guard not created; a stuck request outside an update is not recovered");
+  }
   // Ours first: the WebServer runs the first matching handler.
   server.on("/", HTTP_GET, handleRoot);
   server.on("/ota/start", HTTP_GET, handleStart);
@@ -475,9 +487,7 @@ void otaInit(const OtaConfig& config) {
   ElegantOTA.begin(&server, cfg.username, cfg.password);  // Serves /update; loop() never called
   server.enableDelay(false);  // No delay(1) on every idle handleClient()
   enabled = true;
-  USBSerial.printf("[OTA] ready, build %s %s %s\n", FW_VERSION, __DATE__, __TIME__);
-  diagnet::event("OTA_BUILD", "version=%s date=\"%s %s\" slot=%s", FW_VERSION, __DATE__, __TIME__,
-                 otaVerifyRunningSlot());
+  USBSerial.printf("[OTA] ready, build %s\n", cfg.build);
 }
 
 void otaLoop() {
@@ -487,6 +497,7 @@ void otaLoop() {
   if (state == State::Armed || state == State::Receiving) {
     // Between /ota/start and the upload the loop runs: a loss here is a session failure (3.3).
     if (sessionDeadlinePassed()) failSession("deadline");
+    else if (WiFi.status() != WL_CONNECTED) failSession("wifi_lost");  // #8
     else if (millis() - lastVbusCheckMs >= VBUS_CHECK_MS) {
       lastVbusCheckMs = millis();
       sessionPowerOk();
@@ -507,12 +518,17 @@ void otaLoop() {
     return;
   }
   if (state == State::Off) {
-    if (millis() - lastBindTryMs >= BIND_RETRY_MS || lastBindTryMs == 0) openListener();
+    // Throttled only after a failed bind; a clean reopen is immediate (#13).
+    if (!bindFailedReported || millis() - lastBindTryMs >= BIND_RETRY_MS) openListener();
     if (state != State::Listening) return;
   }
   if (millis() - ipCheckedMs >= IP_REFRESH_MS) refreshIp();
   if (calibrationPaused()) return;  // Bound but not serviced; the IP is hidden (3.10)
+  // The core's multipart parser can loop forever on a dropped client (code review #5). Outside a
+  // session nothing else would recover it; inside one, the safety timer armed by /ota/start does.
+  const bool guarded = parseGuard && esp_timer_start_once(parseGuard, SAFETY_US) == ESP_OK;
   serviceClient();
+  if (guarded) esp_timer_stop(parseGuard);
   if (state == State::Restarting) performRestart();
 }
 

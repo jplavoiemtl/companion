@@ -8,8 +8,10 @@
 // image only after the loop has run 60 s with local health (display, PMIC, IMU), never WiFi.
 // Main task only, except the recovery guard callback, which only calls esp_restart().
 
-// First thing in setup(), after diagnosticsInitEarly(): reads the image states once and, on a
-// pending boot, arms the recovery guard.
+// Very first thing in setup(), before any other init: on a pending boot, arms the recovery guard
+// (code review #6). Touches only the partition table, otadata and esp_timer.
+void otaVerifyArmGuard();
+// After diagnosticsInitEarly(): reads the rollback history and the expected slot, and logs.
 void otaVerifyEarly();
 // Pushes the recovery guard back. Called from runBackgroundTick() and every loop() turn.
 void otaVerifyKick();
@@ -30,4 +32,5 @@ const char* otaVerifyLastInvalidSlot();
 // True when this boot is the first after an update that did not come up (rolled back now).
 bool otaVerifyRolledBackThisBoot();
 // Called after a successful commit, before the restart: records the slot the update expects.
-void otaVerifyRecordExpectedSlot(const char* slot);
+// Kept until that image is confirmed, or read and cleared by the image that booted instead (#1).
+bool otaVerifyRecordExpectedSlot(const char* slot);

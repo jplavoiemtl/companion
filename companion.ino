@@ -1038,7 +1038,9 @@ bool attemptWiFiConnection() {
         // --- CRITICAL: Check power source after failed attempt ---
         updatePowerStatus(); // Refresh vbusPresent status
         
-        if (!vbusPresent) {
+        // Not on an unconfirmed new image: powering off before its 60 s check would make the
+        // bootloader discard it at the next power-up (code review #7).
+        if (!vbusPresent && !otaVerifyPending()) {
             // Battery power only - shutdown after failed attempts
             USBSerial.println("Battery power only and WiFi connection failed.");
             USBSerial.println("Initiating shutdown to conserve battery...");
@@ -1640,7 +1642,6 @@ static void updateVoltageLabel() {
 void updateBatteryInfoUI() {
   // Static variables to store the previous state sent to the UI.
   static String prevUiPercent = "";
-  static float prevUiVoltage = -1.0f;
   static String prevUiStatus = "";
 
   updateVoltageLabel();
@@ -1671,7 +1672,6 @@ void updateBatteryInfoUI() {
 
   // Check if any UI-relevant value has changed.
   bool uiShouldUpdate = (batteryPercent != prevUiPercent) ||
-                        (abs(batteryVoltage - prevUiVoltage) > 0.01) ||
                         (currentStatus != prevUiStatus);
 
   // If nothing has changed, exit the function early.
@@ -1712,7 +1712,6 @@ void updateBatteryInfoUI() {
   }
 
   // Voltage label: updateVoltageLabel() above
-  if (abs(batteryVoltage - prevUiVoltage) > 0.01) prevUiVoltage = batteryVoltage;
 
   // Update Status Label and Color
   if (currentStatus != prevUiStatus) {
@@ -2409,6 +2408,7 @@ void finalizeSetup() {
 //***************************************************************************************************
 //***************************************************************************************************
 void setup() {
+  otaVerifyArmGuard();  // Before any other init: a hang on a new image still rolls back (3.11)
   USBSerial.begin(115200);
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 3, 11)
   // A plugged-in PC can stop reading while HWCDC still reports connected.
@@ -2417,7 +2417,7 @@ void setup() {
   // Debug output may be dropped; the paced log protocol checks every write.
   USBSerial.setTxTimeoutMs(1);
 #endif
-  USBSerial.printf("[BUILD] fw=%s %s %s core=%s expander=%s\n", FW_VERSION, __DATE__, __TIME__,
+  USBSerial.printf("[BUILD] fw=%s core=%s expander=%s\n", FW_BUILD,
                    ESP_ARDUINO_VERSION_STR,
                    COMPANION_ADAFRUIT_EXPANDER ? "Adafruit_XCA9554" : "ESP32_IO_Expander");
 
@@ -2430,7 +2430,9 @@ void setup() {
 
   diagnosticsProbeInit();  // Identical probes retained for the Stage 1 comparison.
   diagnosticsInitEarly();  // Internal-stack NVS and RTC capture; no SD access here.
-  otaVerifyEarly();        // Rollback state; arms the recovery guard on a pending boot (3.11)
+  otaVerifyEarly();        // Rollback history and expected slot (guard armed at the top of setup)
+  // Build tag on the SD log, whether or not OTA is enabled (code review #10).
+  diagnet::event("OTA_BUILD", "version=\"%s\" slot=%s", FW_BUILD, otaVerifyRunningSlot());
 
   // delay(3000); // Allow time for Serial to initialize and see debug messages
   i2c_mutex = xSemaphoreCreateRecursiveMutex();
@@ -2570,10 +2572,11 @@ void setup() {
     OTA_USERNAME,
     OTA_PASSWORD,
 #ifdef CAR
-    true
+    true,
 #else
-    false
+    false,
 #endif
+    FW_BUILD
   };
   otaInit(otaCfg);
   otaVerifySetupComplete(); // The 60 s health window starts now
@@ -2684,7 +2687,7 @@ void loop() {
   // In normal operation mode - check for inactivity to trigger sleep/shutdown 
 
   // --- Task 10: Check for user inactivity to trigger deep sleep if allowed to sleep ---
-  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT && allowSleep && !otaActive()) {
+  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT && allowSleep && !otaActive() && !otaVerifyPending()) {
       
       if (usbWasEverPresent && !vbusPresent) {
           // USB was present and now lost - apply grace period logic
@@ -2716,7 +2719,7 @@ void loop() {
   #else
   // In TEST_POWER mode - with USB power and no battery to test power states
   // --- Task 10: Check for user inactivity to trigger deep sleep or shutdown ---
-  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT && !otaActive()) {
+  if (millis() - lastActivityTime > INACTIVITY_TIMEOUT && !otaActive() && !otaVerifyPending()) {
       if (!g_isCurrentlyMoving) {
           // No touch for 30s AND stationary → SHUTDOWN to save max power
           shutdownInitiated = true;

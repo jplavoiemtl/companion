@@ -10,11 +10,15 @@
 
 // Firmware version shown in the boot log, the SD log and the status page (plan 3.13).
 #define FW_VERSION "2026.12-ota1"
+// Version plus build date and time. Use it only in companion.ino, which passes it to the OTA module:
+// one translation unit, so the boot line, the SD log and the status page always agree (review #10).
+#define FW_BUILD FW_VERSION " " __DATE__ " " __TIME__
 
 struct OtaConfig {
   const char* username;  // Never printed or logged
   const char* password;
   bool carBuild;
+  const char* build;     // "<FW_VERSION> <date> <time>", from companion.ino only (one source)
 };
 
 // After setup(), once: registers the routes and creates the safety timer.

@@ -31,6 +31,7 @@ bool pmicHealthy = false, displayHealthy = false, imuHealthy = false;
 bool setupDone = false;
 uint32_t setupDoneMs = 0, lastKickMs = 0, lastMarkTryMs = 0;
 bool markTried = false;
+bool guardChecked = false;
 char runningSlot[8] = "unknown";
 char lastInvalid[8] = "";
 esp_timer_handle_t guard = nullptr;
@@ -50,9 +51,28 @@ void stopGuard() {
   esp_timer_delete(guard);
   guard = nullptr;
 }
+
+// Never past the absolute cap from boot (#6). 0 once the cap is reached.
+uint64_t guardTimeoutUs(uint32_t nowMs) {
+  if (nowMs >= GUARD_CAP_MS) return 0;
+  const uint64_t remainingUs = uint64_t(GUARD_CAP_MS - nowMs) * 1000;
+  return remainingUs < GUARD_US ? remainingUs : GUARD_US;
+}
+
+void clearExpected(const char* why) {
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, false)) return;
+  if (prefs.isKey(NVS_EXPECT) && !prefs.remove(NVS_EXPECT)) {
+    USBSerial.printf("[OTA] NVS: expected slot not cleared (%s)\n", why);
+    diagnet::event("OTA_VERIFY", "state=nvs_error op=clear");
+  }
+  prefs.end();
+}
 }  // namespace
 
-void otaVerifyEarly() {
+void otaVerifyArmGuard() {
+  if (guardChecked) return;
+  guardChecked = true;
   const esp_partition_t* running = esp_ota_get_running_partition();
   copyLabel(runningSlot, sizeof(runningSlot), running);
   factory = running && running->subtype == ESP_PARTITION_SUBTYPE_APP_FACTORY;
@@ -61,6 +81,20 @@ void otaVerifyEarly() {
   if (running && esp_ota_get_state_partition(running, &state) == ESP_OK) {
     pending = state == ESP_OTA_IMG_PENDING_VERIFY;
   }
+  if (!pending) return;
+  const esp_timer_create_args_t args = { .callback = &guardExpired, .arg = nullptr,
+                                         .dispatch_method = ESP_TIMER_TASK,
+                                         .name = "ota_verify_guard", .skip_unhandled_events = true };
+  const uint64_t timeoutUs = guardTimeoutUs(millis());
+  if (esp_timer_create(&args, &guard) != ESP_OK || !timeoutUs ||
+      esp_timer_start_once(guard, timeoutUs) != ESP_OK) {
+    if (guard) { esp_timer_delete(guard); guard = nullptr; }
+    // Logged by otaVerifyEarly() (guard=0); the 60 s health check still confirms or restarts.
+  }
+}
+
+void otaVerifyEarly() {
+  otaVerifyArmGuard();  // No-op when setup() already called it
 
   // Validates the whole image (over 100 ms) and keeps answering until the next update or USB
   // flash, so it is read once here and reported as history (v5 I).
@@ -68,25 +102,29 @@ void otaVerifyEarly() {
 
   // A rollback is new only on the first boot after an update that did not come up: the commit
   // recorded the slot it expected (esp_ota_get_boot_partition() skips the aborted entry).
+  // The pending image keeps the key until it is confirmed, so a failure later in its first boot
+  // is still reported by the image that boots instead (code review #1).
   Preferences prefs;
   if (prefs.begin(NVS_NAMESPACE, false)) {
     if (prefs.isKey(NVS_EXPECT)) {
       char expected[8] = "";
-      prefs.getString(NVS_EXPECT, expected, sizeof(expected));
-      rolledBackNow = strcmp(expected, runningSlot) != 0;
-      prefs.remove(NVS_EXPECT);
+      const size_t len = prefs.getString(NVS_EXPECT, expected, sizeof(expected));
+      const bool match = len > 0 && strcmp(expected, runningSlot) == 0;
+      if (len == 0) {
+        USBSerial.println("[OTA] NVS: expected slot unreadable, cleared");
+        diagnet::event("OTA_VERIFY", "state=nvs_error op=read");
+      }
+      if (!(pending && match)) {
+        // Mismatch: a rollback, but only if the bootloader recorded an invalid image. A USB flash
+        // rewrites otadata (no invalid entry), so a stale key is not reported as a rollback.
+        rolledBackNow = len > 0 && !match && lastInvalid[0];
+        if (!prefs.remove(NVS_EXPECT)) {
+          USBSerial.println("[OTA] NVS: expected slot not cleared");
+          diagnet::event("OTA_VERIFY", "state=nvs_error op=clear");
+        }
+      }
     }
     prefs.end();
-  }
-
-  if (pending) {
-    const esp_timer_create_args_t args = { .callback = &guardExpired, .arg = nullptr,
-                                           .dispatch_method = ESP_TIMER_TASK,
-                                           .name = "ota_verify_guard", .skip_unhandled_events = true };
-    if (esp_timer_create(&args, &guard) != ESP_OK || esp_timer_start_once(guard, GUARD_US) != ESP_OK) {
-      if (guard) { esp_timer_delete(guard); guard = nullptr; }
-      USBSerial.println("[OTA] WARNING: recovery guard not armed; a hang will not roll back");
-    }
   }
 
   USBSerial.printf("[OTA] verify state=%s slot=%s last_invalid=%s rolled_back_now=%u guard=%u\n",
@@ -105,9 +143,12 @@ void otaVerifyKick() {
   const uint32_t now = millis();
   if (now - lastKickMs < KICK_EVERY_MS) return;
   lastKickMs = now;
-  // Past the cap, stop pushing it back: the guard fires within 90 s and the bootloader rolls back.
-  if (now >= GUARD_CAP_MS) return;
-  esp_timer_restart(guard, GUARD_US);
+  // Clamped to the cap; at the cap, stop pushing it back: the guard fires and the bootloader rolls back.
+  const uint64_t timeoutUs = guardTimeoutUs(now);
+  if (!timeoutUs) return;
+  if (esp_timer_restart(guard, timeoutUs) != ESP_OK) {
+    USBSerial.println("[OTA] WARNING: recovery guard renewal failed");
+  }
 }
 
 void otaVerifySetHealth(bool pmicOk, bool displayOk, bool imuOk) {
@@ -132,6 +173,7 @@ void otaVerifyLoop() {
     diagnet::event("OTA_VERIFY", "state=unhealthy pmic=%u display=%u imu=%u", pmicHealthy,
                    displayHealthy, imuHealthy);
     diagnosticsClose(false);
+    USBSerial.flush();
     esp_restart();  // Still pending: the bootloader marks it aborted and boots the previous one.
   }
 
@@ -141,6 +183,7 @@ void otaVerifyLoop() {
   if (result == ESP_OK) {
     pending = false;
     stopGuard();
+    clearExpected("confirmed");
     USBSerial.printf("[OTA] verify state=valid slot=%s\n", runningSlot);
     diagnet::event("OTA_VERIFY", "state=valid slot=%s", runningSlot);
   } else {
@@ -161,9 +204,17 @@ const char* otaVerifyRunningSlot() { return runningSlot; }
 const char* otaVerifyLastInvalidSlot() { return lastInvalid; }
 bool otaVerifyRolledBackThisBoot() { return rolledBackNow; }
 
-void otaVerifyRecordExpectedSlot(const char* slot) {
+bool otaVerifyRecordExpectedSlot(const char* slot) {
   Preferences prefs;
-  if (!slot || !prefs.begin(NVS_NAMESPACE, false)) return;
-  prefs.putString(NVS_EXPECT, slot);
-  prefs.end();
+  bool ok = slot && prefs.begin(NVS_NAMESPACE, false);
+  if (ok) {
+    ok = prefs.putString(NVS_EXPECT, slot) > 0;
+    prefs.end();
+  }
+  if (!ok) {
+    // The update itself is fine; only a rollback of it would go unreported as "this boot".
+    USBSerial.println("[OTA] NVS: expected slot not recorded");
+    diagnet::event("OTA_VERIFY", "state=nvs_error op=record");
+  }
+  return ok;
 }

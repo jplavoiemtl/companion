@@ -1,6 +1,6 @@
 # companion WiFi OTA Plan: Firmware Update from the iPhone
 
-Version 5, 2026-12-06. Status: **accepted by JP for implementation** on branch `feature/wifi-ota`.
+Version 6, 2026-12-06. Status: **implemented, code review fixes applied, bench tests next** on branch `feature/wifi-ota`.
 
 - v2: updates on USB power only (JP).
 - v3: JP's answers to Q1-Q4: IP next to the battery voltage (3.9), port 80, OTA paused during a
@@ -16,6 +16,9 @@ Version 5, 2026-12-06. Status: **accepted by JP for implementation** on branch `
   listener kept open through the session, MQTT release defined for idle workers, upload handler
   details, calibration failure state and both countdowns, USB log export refusal, `extern "C"`
   rollback hook with a recovery guard for hangs, rollback history read once at boot.
+- v6: code review by Codex (`wifi_ota_code_review_codex.md`) and Neon (`wifi_ota_code_review_Neon.md`)
+  of commit `fd7bfe3`. JP accepted all 18 items (section 11) and asked Claude to flash the bench
+  board.
 
 ## 1. Why (JP, 2026-12-06)
 
@@ -94,12 +97,13 @@ before any side effect:
    (`diagnosticsUsbBusy()`, v5 H), and the MQTT worker is not faulted (v5 D).
 3. A fresh VBUS reading says **present** (3.3).
 4. `mode` must be firmware (`fr`); filesystem (`fs`) is refused (no SPIFFS partition here).
-5. Any MD5 given is 32 hex characters.
+5. ~~Any MD5 given is 32 hex characters.~~ The `hash` parameter is ignored since the bench test of
+   2026-12-07 (section 11, item 19): 3.1.7's page sends the same wrong MD5 for every file.
 
 Then: start the safety timer and **check that it started** (a failed start refuses, nothing stopped
 yet, v5 J), latch Armed, show "Preparing update" on the dashboard (3.8), stop the producers and wait
 for their release (3.6), `Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)` and check its result, then
-`Update.setMD5()` **after** it. Event `OTA_BEGIN` in the SD log. If anything fails after Armed:
+~~`Update.setMD5()` after it~~ (dropped, item 19). Event `OTA_BEGIN` in the SD log. If anything fails after Armed:
 Restarting ("Update failed, restarting"), never a stranded board.
 
 **`/ota/upload`** (POST multipart), as companion_large's review C2, made stricter:
@@ -168,7 +172,8 @@ Updates are allowed **only on USB power**, never on battery.
   restart with each byte, so a deliberately slow client on JP's own hotspot could hold the loop
   longer; companion does not write its own HTTP parser for this. Only JP's devices reach the port
   (hotspot or home WiFi, never forwarded). Measured in test 6. A truncated firmware is still
-  rejected: the image carries a SHA-256 that the core checks at `Update.end()`, plus the MD5.
+  rejected: the image carries a SHA-256 that the core checks at `Update.end()` (the page's MD5 is
+  not used, item 19).
 - **Restart path:** queue `OTA_END result=...` first, close and stop the listener (no more requests
   serviced while Restarting), show the result about 1.5 s, `diagnosticsClose()` (bounded, its result
   logged on serial), `ESP.restart()`.
@@ -349,7 +354,8 @@ valid** (crash, watchdog, brownout, power cut), the bootloader returns to the pr
 
 Once companion's OTA is accepted on 3.1.7, a separate step tries **4.0.0**. From both reviews:
 
-- 4.0.0 fixes the MD5 order, but its synchronous upload still writes data after a refused start, so
+- 4.0.0 fixes the MD5 order (check that its page computes the MD5 of the file bytes, unlike 3.1.7,
+  item 19, before using it), but its synchronous upload still writes data after a refused start, so
   companion keeps its own routes (3.2), and 4.0.0 only serves the page.
 - Its new `/ota/metadata` route has no login, exposes chip and firmware details, and computes the
   sketch size by reading the whole image on each request: companion overrides it (with the login, or
@@ -496,3 +502,32 @@ core 3.3.11. JP accepted A-L and the partial answer to M (D12, D13).
 | K | Score test 9 with the Live probe window, plus Safari during Live | Codex R10 | Probe exists | 3.7 |
 | L | Test 2 timing, reply before close, overlay on top, function name | Neon R6 | Confirmed | 3.2, 3.8, 3.9, test 2 |
 | M | Slow client before login; parser exits not verified | Codex R2/R3 | Confirmed in the core | Partial: no custom parser, documented limit, admitted parse failure terminal (3.2, 3.4) |
+
+## 11. Code review answers (v6, 2026-12-06)
+
+Reviews: `docs/wifi_ota_code_review_codex.md` (Codex, GPT-6.2 sol, high, 12 findings) and
+`docs/wifi_ota_code_review_Neon.md` (Neon, Gemini 4 Neon, high, 8 findings), run as T3 Code child
+threads. Both: revise before flashing, design sound. Claude checked each finding in the code and
+core 3.3.11. JP accepted all items (C = Codex, N = Neon).
+
+| # | Finding | Who | Change |
+|---|---------|-----|--------|
+| 1 | Pending image deleted the expected-slot key on its own first boot, so a later rollback was not reported | C F4, N F1 | Key kept while pending and matching; cleared on confirmation or by the image that booted instead; rollback reported only with a bootloader invalid entry; NVS errors logged (3.11) |
+| 2 | No fresh VBUS after the MQTT wait or at file admission | C F1, N F2 | Both added (3.3) |
+| 3 | 1-15 byte file underflows `Updater.cpp` | C F2, N F4 | Files under 4 KB refused (`file_too_small`) |
+| 4 | Default `U_AES_DECRYPT_AUTO` turns a bad magic byte into "Decryption error" | N F3 | `setCryptMode(U_AES_DECRYPT_NONE)` after `begin()` |
+| 5 | Core multipart parser can loop forever on a dropped client; nothing recovers it outside a session | C F3 | A second 240 s one-shot (`ota_parse`) runs around each `handleClient()` while Listening |
+| 6 | Recovery guard armed late; cap could stretch to 16.5 min | C F5 | `otaVerifyArmGuard()` first in `setup()`; every renewal clamped to the 15-minute cap |
+| 7 | Battery sleep or shutdown during the 60 s check discards a healthy image | C F6 | Inactivity sleep, shutdown and the battery WiFi-failure shutdown wait while `otaVerifyPending()` |
+| 8 | WiFi loss in Armed waited the full 3 minutes | C F7 | `wifi_lost` session failure |
+| 9 | Live heap probe used `MALLOC_CAP_INTERNAL` alone | C F8 | Same mask as the MQTT gate (`INTERNAL | 8BIT`) |
+| 10 | Build date and time from two translation units | C F10 | `FW_BUILD` expanded only in `companion.ino`, passed in `OtaConfig`; `OTA_BUILD` SD event logged even when OTA is disabled |
+| 11 | Missing `mode` accepted | C F11 | `mode=fr` required |
+| 12 | `String` per IP refresh; 0.0.0.0 shown | N F5 | Octets formatted into the buffer; zero hides the IP |
+| 13 | 5 s bind throttle after a clean close | N F6 | Throttled only after a failed bind |
+| 14 | Loop stack margin unknown | N F7 | `stack_min` (bytes, since boot) in `OTA_END`; measured in tests 2 and 7 |
+| 15 | Small items | N, C | MD5 refusal logged, serial flushed before the unhealthy restart, duplicate `Connection: close` removed, dead `prevUiVoltage` removed, `closeListener()` only when Listening |
+| 16 | Safari shows a generic "upload failed" on a start refusal; the bundled page also offers the filesystem choice | C F9 | **Documented limit.** The reason is in the serial and SD logs (`OTA_REFUSED`); the status page `/` shows "Firmware state: pending" during the first minute. Revisit with the ElegantOTA 4.0.0 trial (3.12) |
+| 17 | Credential check rejected any value containing "your" or "change" | C F12, N F8 | Rejected only when empty, starting with "your" or "change", or containing `<` or `>` |
+| 18 | Label width not checked against LVGL 8.4 (the prompt named the 9.6 folder) | C | Bench check: "4.11V - IP" must fit beside the icons (test 1) |
+| 19 | **Found on the bench, 2026-12-07** (first iPhone update): every update failed "MD5 Check Failed" after all 2,349,072 bytes arrived. ElegantOTA 3.1.7's page passes an `ArrayBuffer` to the `md5` package, which hashes the same bytes for any file (`441018525208457705bf09a8ee3c1093` for both the firmware and "hello world", reproduced with the page's own code in Node). companion_large never saw it: 3.1.7 calls `setMD5()` before `begin()`, which clears it | Bench | The `hash` parameter is ignored. Integrity is still checked by `esp_ota_set_boot_partition()` at `Update.end()` (image checksum and SHA-256). The failed attempt itself showed the failure path works: overlay, SD log closed, restart on the old firmware, loop stack minimum 4,072 bytes free |

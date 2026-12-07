@@ -59,7 +59,7 @@ void sampleInternalHeap(void*) {
   // Task-dispatched esp_timer callback, never an ISR. One scan serves overlapping
   // windows. No heap scan, allocation or serial output under stateMux.
   const int64_t scanStart = esp_timer_get_time();
-  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   const int64_t now = esp_timer_get_time();
   portENTER_CRITICAL(&stateMux);
   for (size_t i = 0; i < WINDOW_COUNT; ++i) {
@@ -91,7 +91,7 @@ void diagnosticsProbeInit() {
     return;  // Measurement failure must not change companion operation.
   }
   samplerReady = true;
-  USBSerial.println("[PROBE] sampler=ready interval_ms=10 caps=INTERNAL task=esp_timer");
+  USBSerial.println("[PROBE] sampler=ready interval_ms=10 caps=INTERNAL|8BIT task=esp_timer");
 }
 
 void diagnosticsProbeBegin(ProbeWindow window) {
@@ -99,7 +99,7 @@ void diagnosticsProbeBegin(ProbeWindow window) {
   if (index >= WINDOW_COUNT) return;
   if (window != ProbeWindow::Normal) diagnosticsProbeNormalUpdate(false);
   const int64_t scanStart = esp_timer_get_time();
-  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   const int64_t now = esp_timer_get_time();
   portENTER_CRITICAL(&stateMux);
   WindowState& state = windows[index];
@@ -118,9 +118,9 @@ void diagnosticsProbeEnd(ProbeWindow window) {
   const size_t index = static_cast<size_t>(window);
   if (index >= WINDOW_COUNT) return;
   // Exact since-boot API, not a sampled minimum or a window-local value.
-  const size_t minInternalBoot = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  const size_t minInternalBoot = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   const int64_t scanStart = esp_timer_get_time();
-  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   const int64_t now = esp_timer_get_time();
   WindowState snapshot;
   portENTER_CRITICAL(&stateMux);
