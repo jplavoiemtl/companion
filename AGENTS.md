@@ -57,6 +57,7 @@ src/
   image/               # HTTP/S image fetching, JPEG decode to PSRAM
   imu/                 # QMI8658 driver, motion detection, pitch/roll
   net/                 # MQTT with dual-server failover
+  ota/                 # WiFi firmware update (ElegantOTA page) and rollback check
   screen_memory/       # Persist active screen to NVS
   video/               # Live camera feed (Frigate via the image proxy)
 ui/                    # AUTO-GENERATED - do not edit
@@ -91,6 +92,8 @@ extern HWCDC USBSerial;  // Required for serial output
 - **ESP32 Core**: 3.1.3 is the rollback baseline. Profile `amoled-1-8-core-3-3-11` is a bench-tested 3.3.11 trial accepted by JP for Stage 1B on September 19, 2026, with TLS/memory and paired Live checks passed using Adafruit XCA9554 to avoid the old expander's legacy I2C driver. The trial now uses a separate Waveshare graphics 1.6.4 copy after 1.4.9 failed to compile; baseline profiles retain 1.4.9. See `docs/core_3_3_11_trial.md`.
 - **LVGL**: 8.4.0
 - **PubSubClient**: 2.8
+- **ElegantOTA**: 3.1.7, profile `amoled-1-8-core-3-3-11` only (see WiFi OTA below; its page's
+  MD5 is broken and ignored)
 - **SensorLib**: 0.3.1 (QMI8658 driver)
 - **ESP32_JPEG**: 0.0.1 (local folder, SIMD JPEG decoder for the video feed). **Core 3.3.12 and
   later include Espressif's `esp_new_jpeg`, which has the same function names with a different
@@ -361,10 +364,67 @@ little gain. No further board or server optimization is planned.
 See `docs/live_video_feed_port.md` for the full measurement history, including several
 approaches that were measured and rejected.
 
+## WiFi OTA (`src/ota/`)
+
+JP updates the firmware from Safari on the iPhone, over the hotspot, without a USB cable. Design
+and bench results: `docs/wifi_ota_plan.md` (tests in section 5, results in section 12).
+
+**Build.** Only the profile `amoled-1-8-core-3-3-11` lists ElegantOTA (3.1.7); the older profiles
+do not compile this code. Send `build/build_amoled-1-8-core-3-3-11/companion.ino.bin`, never
+`merged.bin`. `FW_VERSION` in `src/ota/ota_update.h` names the release; the build tag adds the
+compile date and time (`FW_BUILD`), shown on `/` and in `[BUILD]` and `OTA_BUILD`. The OTA login
+is `OTA_USERNAME` / `OTA_PASSWORD` in `secrets_private.h`; with either missing, OTA stays off.
+
+**Update procedure (JP).**
+
+1. Board on **USB power** and on the hotspot. The dashboard label shows `4.11V - <IP>` only while
+   the update server listens: USB power, WiFi up, no log download running.
+2. Safari: `http://<IP>/` shows build, slot (`app0`/`app1`), firmware state and last rollback.
+   `http://<IP>/update` is the ElegantOTA page (login asked). Choose the `.bin`.
+3. Starting an update stops a live feed or a still; a live feed cannot start during an update.
+   The overlay shows the KB received (about 25 s for 2.3 MB), then "Update complete, restarting".
+4. The new firmware boots **pending**. After 60 s of healthy running it is marked **valid**. Until
+   then a second update is refused ("Firmware not confirmed yet, retry in a minute").
+5. If the new firmware crashes before it is valid, or hangs (a 90 s recovery guard restarts it),
+   the bootloader goes back to the previous slot. `/` then shows "Last rollback: from appN (this
+   boot)" and the SD log has `OTA_VERIFY state=rolled_back`; after the next restart it shows
+   without "(this boot)".
+
+**Refusals and failures, all without touching the running firmware:** wrong login (401); start
+during a log download, a USB log export, a calibration, or before the last update is valid (409
+with the reason); a file that is not firmware (wrong magic byte, or under 4 KB); USB unplugged
+mid-upload ("USB power lost / Update cancelled"); Safari or the link cut mid-upload; no upload
+within the **3-minute** session deadline. Each failure closes the SD log and restarts on the same
+firmware and slot. A **4-minute** safety timer is the last resort if the request parser blocks.
+Safari only says "upload failed"; the reason is on serial (`[OTA] session failed: ...`) and in the
+SD log (`OTA_REFUSED`, `OTA_END result=...`). A refusal at the start is in the SD log only.
+
+**Things that are not obvious:**
+
+- **ElegantOTA 3.1.7's page sends a wrong MD5** (the same hash for every file), so the `hash`
+  parameter is ignored. Integrity is still checked by the image checksum and SHA-256 at
+  `Update.end()`. Check this again before moving to ElegantOTA 4.0.0.
+- **A USB upload after an OTA works directly on core 3.3.11:** it rewrites `otadata` (0xE000) and
+  the board boots `app0` (test 11). The `otadata` erase described in the shared `AGENTS.md` is not
+  needed here.
+- **Port 80 is shared with the iPhone log download.** Entering the download closes the OTA
+  listener (`OTA_LISTEN result=closed reason=log_download`); leaving it reopens it.
+- **Test builds:** `OTA_TEST_CRASH` (abort 10 s into `loop()`) and `OTA_TEST_HANG` (freeze in
+  `setup()`) are 0 by default and are set only with
+  `--build-property "compiler.cpp.extra_flags=-DOTA_TEST_CRASH=1"` (or `-DOTA_TEST_HANG=1`). They
+  rename `FW_VERSION` (`-TEST16-crash`, `-TEST18-hang`); never send one as a release.
+- **Watching serial during an update:** start the serial reader *before* JP begins. Opening COM4
+  can restart the board, so never open it in the middle of an update. Unplugging USB removes the
+  port; read the SD log afterwards instead.
+- **SD logs over USB:** `tools/usb_log_get.ps1 -Command "log get current" -OutFile <file>` (also
+  `log list`, `log get <n>`) checks size and CRC-32 before saving. Keep downloads out of git.
+
 ## NVS Storage
 
 - Namespace `"imuCal"`: Calibration data (gravity vector, rotation matrix)
 - Namespace `"screenMem"`: Last active screen ID (30s debounce before save)
+- Namespace `"ota"`, key `"expect"`: the slot an update just wrote, kept while that firmware is
+  pending and cleared once it is valid or after a rollback has been reported
 
 ## Configuration Files
 
