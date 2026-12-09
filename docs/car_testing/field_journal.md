@@ -2,9 +2,15 @@
 
 Living journal for JP's companion field modules (car and bike). Keep new field results, open findings and improvement
 proposals here rather than creating a separate analysis document for every ride.
-Last updated: October 18, 2026.
+Last updated: December 9, 2026.
 
 ## Current position
+
+- **F013 (November 29 to December 9, `v1.0-car` firmware):** WiFi episodes on USB power
+  fall from 4.9 per hour (78 in 955 minutes) to 0.5 per hour (1 in 111 minutes) after JP
+  powered off the wireless CarPlay module on December 8. Drops happen at strong signal
+  (`beacon_timeout`), so the trigger is on the phone/CarPlay side. v1.1 is flashed in the car
+  (USB, then a successful first OTA to app1); tag `v1.1-car`.
 
 - **F012 (October 12-18, unchanged P009 firmware):** 20 completed operating sessions
   cover 485.026 minutes. All 35 MQTT losses recover (longest 60.981 s). Live connects
@@ -208,7 +214,7 @@ Review the newest field session following the field journal workflow.
 | ID | Finding | Evidence / confidence | Status |
 |---|---|---|---|
 | I001 | UI pauses during MQTT recovery | F001: two ~8 s G-meter gaps; F002: 8.771 s and 5.115 s gaps on screen 1 during failed connects, matching spinner symptom | Addressed by P001, accepted by JP. F003 now supports field responsiveness: UI <=23 ms, IMU/loop <=25 ms during post-startup attempts. F007 adds 16 recovery attempts with UI <=77 ms, IMU/loop <=74 ms, none >100 ms F008 adds 15 post-startup attempts with UI <=66 ms, IMU <=65 ms, loop <=64 ms; none over 100 ms. F009: all 63 recovery windows UI <=94 ms, IMU/loop <=98 ms; no over100 count. F010: 52 recovery windows UI <=91 ms, IMU/loop <=95 ms, no over100 counters. F011: 43 post-setup worker windows; one UI/IMU gap 180/185 ms with a 174 ms UI call and screen changes, others <=97/95 ms. No multi-second worker-attributed stall. F012: 53 post-setup recovery windows; 52 UI <=89 ms and IMU/loop <=87 ms, one 153/148 ms window with a 143 ms UI call. No multi-second worker-attributed stall. |
-| I002 | Hotspot link loses beacons | F001: two episodes; F002: three beacon-timeout losses in a 73.735 s MQTT recovery episode | Open: F003 adds nine afternoon/evening beacon-timeout episodes at reported RSSI -31 to -42 dBm. Cause unproven; separate power-associated interruption. F004 snapshot and F005 morning have no beacon losses; F005 adds a September 26 post-export auth_expired loss after power removal. I002 remains open. F007 adds 14 powered beacon-loss events in 11 recovered MQTT outages plus a separate post-power-loss beacon episode F008 new firmware adds 13 powered beacon events in 11 recovered outages; P007 prompt scheduling is field-validated, radio cause remains open. F009: 54 powered beacon events; 47 recovered WiFi-led outages plus one ending at shutdown. Prompt retry remains effective; some WiFi rejoins take ~37 s. F010: 47 powered beacon events; 41 WiFi-associated recovered outages (40 beacon-led, one auth-expired); radio cause still unknown. F011: 39 beacon-timeout records, 35 recovered link-caused MQTT outages and two shutdown-censored losses. Longest outage 180.563 s is dominated by hotspot rediscovery; radio cause unresolved. F011 review integration: strong -38 dBm RSSI does not establish that the hotspot stopped; missing beacons can have other radio/receiver causes. F012: 41 beacon-timeout records, 33 WiFi-led MQTT losses plus one initially associated loss that later loses WiFi; all recover. One startup takes about 6.5 minutes to acquire the hotspot, availability unknown. Cause remains open. |
+| I002 | Hotspot link loses beacons | F001: two episodes; F002: three beacon-timeout losses in a 73.735 s MQTT recovery episode | Open: F003 adds nine afternoon/evening beacon-timeout episodes at reported RSSI -31 to -42 dBm. Cause unproven; separate power-associated interruption. F004 snapshot and F005 morning have no beacon losses; F005 adds a September 26 post-export auth_expired loss after power removal. I002 remains open. F007 adds 14 powered beacon-loss events in 11 recovered MQTT outages plus a separate post-power-loss beacon episode F008 new firmware adds 13 powered beacon events in 11 recovered outages; P007 prompt scheduling is field-validated, radio cause remains open. F009: 54 powered beacon events; 47 recovered WiFi-led outages plus one ending at shutdown. Prompt retry remains effective; some WiFi rejoins take ~37 s. F010: 47 powered beacon events; 41 WiFi-associated recovered outages (40 beacon-led, one auth-expired); radio cause still unknown. F011: 39 beacon-timeout records, 35 recovered link-caused MQTT outages and two shutdown-censored losses. Longest outage 180.563 s is dominated by hotspot rediscovery; radio cause unresolved. F011 review integration: strong -38 dBm RSSI does not establish that the hotspot stopped; missing beacons can have other radio/receiver causes. F012: 41 beacon-timeout records, 33 WiFi-led MQTT losses plus one initially associated loss that later loses WiFi; all recover. One startup takes about 6.5 minutes to acquire the hotspot, availability unknown. Cause remains open. F013: with wireless CarPlay on, 78 episodes in 955 minutes (4.9/h), 90 of 92 first disconnects at RSSI above -50 dBm; with it off, 1 in 111 minutes (0.5/h). Wireless CarPlay is the main trigger; small off sample. |
 | I003 | Other image/Live latency | F001 image/Live gaps; F002 1.514 s Live-connect loop gap. Later Live disconnect was JP's intervention, not a field fault | Measured, not fixed: F003 image-request main-loop gaps reach 5.264 s. JP deferred P004 until practical impact justifies added complexity; separate from accepted MQTT improvements. F004 adds a 5.302 s Live-connect gap with eventual success; no reported symptom. F005 maximum explicit loop gap 1.222 s; JP reports stable behavior F008 adds five media-attributed 1.029-1.092 s loop gaps and two 4.37/4.54 s Live frame gaps; the latter are not main-loop freeze measurements. No symptom reported; P004 stays deferred. F009: Sep 30 06:50-07:08 has one failed still, six failed Live sessions and seven >4 s media-attributed main-loop gaps (max 6.193 s). JP does not recall symptoms. Stronger measured impact; P004 stays deferred after F009 review: reconsider if >4 s pauses recur across sessions or occur on non-media screens. F010: JP reports Live trouble; Oct8 boot133 has four first-connect failures and a two-frame timeout while MQTT remains online, plus 10.144 s main-loop gap. Recurrent cross-session media pauses justify focused review; P004 not authorized. F011/P009: 10 failed Live connects (8 TLS, 2 TCP/setup), no DNS failure. Oct11 19:35 matches JP symptom; one-frame response timeout is distinct. Main-loop gap reaches 10.120 s. Server/path review recommended; no timeout or P004 approval. F011 Pi addendum: no proxy request for failed starts; two 200 records for one-frame session. Delivery fault likely after response generation, not proven complete body delivery. Near-limit TLS/TCP timings strongly favor transport wait exhaustion; see integration caveats. F012: 95/96 Live connects succeed; one TLS failure causes an 8.295 s loop gap and delays a due MQTT retry. Additional mid-stream failures are detailed below; two media failures coincide with power removal. No code change proposed. |
 | I004 | Occasional slow storage operations | F002: write 114.893 ms, flush 122.353 ms; slow counter 2, zero drops/truncation | Monitor: F003 write/flush maxima include 118.747/229.690 ms with zero drops. F004 adds two slow operations (flush maximum 124.554 ms), zero drops. F005 write/flush maxima 235.312/240.719 ms, zero drops. No evidence these explain multi-second network spans F008 new firmware adds five slow-count increments across three boots, max write/flush 118.569/233.910 ms; drops/truncation remain zero. F009: 11 slow-count increments, max flush 236.491 ms, zero drops/truncation; rotation/export integrity verified. F010: three slow-count increments, flush max 239.429 ms, zero drops/truncation; no storage fault. F011: zero slow writes, drops or truncation; write/flush maxima 10.195/18.625 ms. Archive CRCs and rotation join verified. F012: two slow-count increments, write/flush maxima 121.542/142.508 ms, zero drops/truncation. New export prefix and duplicate archive verified. |
 | I005 | MQTT/TLS outage while WiFi stays associated | F003 boot 48: 59.209 s observed MQTT outage, two ~5 s TLS failures, no driver WiFi disconnect | Open: path/broker/transport cause unresolved; association is not proof of working internet. No recurrence in F004 snapshot or F005 morning coverage F008 boot 72: September 28 16:10:27, 20.597 s MQTT outage with no WiFi event, failed 5 s TCP setup then successful retry after 15 s. Cause remains unlocalized. F009: three associated-WiFi state=-3 losses recover in 7.196/1.811/15.492 s, last one correctly keeps 15 s after only 59.542 s ONLINE. Broker/path cause remains unproven. F009 review: four post-rejoin TLS failures hit 10004 ms, successful TLS reaches 9708 ms; P008 proposes a 15 s cap for review, not a fix for WiFi loss. F010: two associated-WiFi losses recover in 1.915/5.106 s; P008 separately enables four TLS successes above 10 s and has four 15 s timeout failures. Recommend retaining pending review/acceptance. F011: two associated-WiFi losses in boot143 recover in 15.930/21.582 s. P008 enables an 11.069 s TLS success; no full 15 s TLS failure in the cohort. F012: one fully associated-WiFi outage lasts 60.981 s with three TCP failures; another initially associated loss later loses WiFi. P008 enables a 12.830 s TLS success, while three TLS failures consume 15 s. |
@@ -3648,3 +3654,75 @@ log-verified deployment boundary is the first new `compiled=` stamp in the car l
 From then on, `MQTT_SUBSCRIBE category=image accepted=1` is misleading (an empty topic counts
 as accepted), and every Live feed comes from a button press, so Live counts and rates are not
 directly comparable with earlier rides.
+
+## F013 - November 29 to December 9 car rides: wireless CarPlay and WiFi loss; v1.1 and first car OTA
+
+Analysis: Claude, December 9, 2026. JP brought back the car logs after flashing v1.1 by USB
+and doing the first OTA in the car. JP reports far fewer WiFi disconnects since powering off
+the wireless CarPlay module on December 8, first noticed while investigating other modules
+such as the EVOBD2. Times are Montreal local, EST (UTC-05:00). Analysis only; no firmware change.
+
+### Evidence and firmware
+
+Folder: [2026-12-09-OTA](evidence/2026-12-09-OTA/). Both files end with a newline and their
+sizes match their names.
+
+| Export | Bytes | SHA-256 |
+|---|---:|---|
+| `2026-11-29T115508-0500_519-2-archive-00000012-2096615.log` | 2096615 | `9cd8b4072ac2f8e338d1729bcd04bc40f4d845c8e66b58eef13cc046c0e4d456` |
+| `2026-12-09T071437-0500_519-1-current-150407.log` | 150407 | `30c425391ffc876b55e67efb7d5f83f2e111a01fd8678325fb646b81f373fa32` |
+
+The archive ends at boot513 seq157 and the current file starts at boot513 seq158, so the join
+is continuous. Coverage: boot470 (tail) to boot519. Boots470-517 all report
+`compiled="Nov  8 2026 19:13:50"` (the `v1.0-car` firmware), so the CarPlay comparison below
+is on one unchanged firmware.
+
+### v1.1 USB flash and first car OTA
+
+| Boot | Record |
+|---|---|
+| 517 | Old firmware; ends 7.5 s into setup (JP's USB flash) |
+| 518 | `reset_code=11` (USB), `OTA_VERIFY state=valid slot=app0`, `OTA_BUILD version="v1.1 Dec  9 2026 15:48:08"`. `OTA_LISTEN result=open` after setup; closed with `reason=usb_power` while USB was unplugged for 15 s, then reopened. Latest and Back stills both displayed. |
+| 518 | 17:20:40 `OTA_BEGIN stage=start`, `OTA_PREPARE mqtt=released wait_ms=11`, `OTA_UPLOAD result=accepted`; 17:21:07 `OTA_END result=success bytes=2348608 error=0 stack_min=3436` (27.5 s) |
+| 519 | Software restart into `app1`, `OTA_VERIFY state=pending guard=1`, same v1.1 build; WiFi and MQTT up in 10.1 s, listener reopened; at 33.1 s `OTA_LISTEN result=closed reason=log_download` |
+
+JP sent the same v1.1 image the car already ran. The `state=valid` record for app1 is not in
+this export: the health window ends near 70 s and the download copied `current.log` at 39 s.
+The check keeps running during a download (`otaVerifyLoop()` in `loop()`); the next export
+should show `OTA_VERIFY state=valid slot=app1`.
+
+### WiFi loss with wireless CarPlay on and off
+
+An episode runs from the first `WIFI_DISCONNECT` after `WIFI_GOT_IP` to the next
+`WIFI_GOT_IP`, counted only on USB power. Episodes after USB removal (JP leaving with the
+phone) are excluded. Cutover between boot511 (December 8, 11:05) and boot512 (12:15): the
+December 8 morning drives still had 14 episodes.
+
+| | Sessions | Minutes | Episodes | Per hour | Offline | Sessions with none |
+|---|---:|---:|---:|---:|---:|---:|
+| CarPlay on (boots471-511) | 41 | 955 | 78 | 4.9 | 797 s (1.4%) | 3 |
+| CarPlay off (boots512-516) | 5 | 111 | 1 | 0.5 | 4 s | 4 |
+
+- At the earlier rate, 111 minutes would have about 9 episodes; 1 or fewer by chance is about
+  1 in 800. With CarPlay on, only one session of 18 minutes or more had none (December 6).
+- The single CarPlay-off episode was boot516 at 12:11:49, parked, RSSI -21 dBm, IP back in
+  3.7 s and MQTT in 8.2 s.
+- With CarPlay on, 90 of 92 first disconnects were at RSSI stronger than -50 dBm: 75
+  `beacon_timeout`, 15 `auth_expired`. Weak signal is not the cause.
+- Recovery time (CarPlay on): 45 of 78 about 3.5 s, 13 about 13 s, 12 between 18 and 83 s.
+  Episodes often came in clusters (boot505: 7 in 3.3 minutes).
+
+The likely mechanism is the iPhone's single WiFi radio sharing time between the wireless
+CarPlay link and the 2.4 GHz hotspot, leaving gaps in the hotspot beacons. This is an
+inference: the log shows missed beacons, not why. Neon analysed the same files independently
+(`docs/wifi_disconnect_carplay_analysis_Neon.md`, with a different drive filter) and found the
+same picture: 5.00 against 0.55 outages per hour.
+
+### Findings and next decision
+
+- **I002:** wireless CarPlay is the main trigger of beacon loss in the car. The CarPlay-off
+  sample is small (5 sessions, under 2 hours).
+- **v1.1** flashed by USB and updated by OTA in the car; tag `v1.1-car`.
+- Next: Neon proposes raising the ESP32 station inactive time (beacon timeout, default 6 s)
+  to ride through short beacon gaps with CarPlay on. Claude's review follows in the chat; no
+  firmware change yet.
