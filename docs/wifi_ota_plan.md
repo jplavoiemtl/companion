@@ -273,7 +273,7 @@ y -167, on the 448 x 368 rotated UI. Neighbours: the percent label ends at about
 the motion icon (Montserrat 24 at runtime) starts at about x 402-406.
 
 **Widths** (Codex, with LVGL's kerning and rounding): `4.11V` 46 px, `100%` 50 px,
-`4.11V - 172.20.10.14` (longest hotspot address) 172 px, `4.11V - 192.168.30.199` 195 px. The worst
+`4.11V - 172.20.10.14` (longest hotspot address) 172 px, `4.11V - 192.168.xx.199` (longest home address, 14 characters) 195 px. The worst
 possible dotted address with a wide voltage reaches about 231 px.
 
 - **Re-anchored at x 160** (v3 said 180): after `ui_init()`,
