@@ -38,21 +38,21 @@ try {
   $p.Write("$Command`n")
   $ms = New-Object System.IO.MemoryStream
   $crc = [uint32]4294967295; $inXfer = $false; $dataLines = 0
-  $other = New-Object System.Text.StringBuilder
+  $other = New-Object 'System.Collections.Generic.List[string]'
   $result = 'timeout'; $buf = ''; $t0 = [DateTime]::Now
   while (([DateTime]::Now - $t0).TotalSeconds -lt $Timeout) {
     $buf += $p.ReadExisting()
     while (($i = $buf.IndexOf("`n")) -ge 0) {
       $line = $buf.Substring(0, $i).TrimEnd("`r"); $buf = $buf.Substring($i + 1)
-      if ($line.StartsWith('@@BEGIN')) { $inXfer = $true; [void]$other.AppendLine($line) }
+      if ($line.StartsWith('@@BEGIN')) { $inXfer = $true; $other.Add($line) }
       elseif ($line.StartsWith('@@D ') -and $inXfer) {
         $b = [Convert]::FromBase64String($line.Split(' ')[2]); $ms.Write($b, 0, $b.Length); $dataLines++
         foreach ($x in $b) { $crc = [uint32]($crcTable[($crc -bxor $x) -band 0xFF] -bxor ($crc -shr 8)) }
       }
       elseif ($line.StartsWith('@@END') -or $line.StartsWith('@@ERROR') -or $line.StartsWith('@@LIST_END')) {
-        $result = $line; [void]$other.AppendLine($line); break
+        $result = $line; $other.Add($line); break
       }
-      else { [void]$other.AppendLine($line) }
+      elseif ($line.Length -gt 0) { $other.Add($line) }
     }
     if ($result -ne 'timeout') { break }
     Start-Sleep -Milliseconds 20
@@ -68,4 +68,4 @@ if ($result.StartsWith('@@END')) {
   "RESULT: $result"
 }
 '--- other lines (serial output, @@FILE list) ---'
-$other.ToString()
+$other
