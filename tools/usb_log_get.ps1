@@ -16,6 +16,8 @@ param(
   [int]$Timeout = 300         # seconds; a 2 MB archive takes about 3 minutes
 )
 $ErrorActionPreference = 'Stop'
+if ($OutFile) { $OutFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile) }
+if ($BootFile) { $BootFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BootFile) }
 $crcTable = New-Object 'uint32[]' 256
 for ($n = 0; $n -lt 256; $n++) {
   $c = [uint32]$n
@@ -25,7 +27,7 @@ for ($n = 0; $n -lt 256; $n++) {
   $crcTable[$n] = $c
 }
 $p = New-Object System.IO.Ports.SerialPort $Port, 115200
-$p.DtrEnable = $false; $p.RtsEnable = $false
+$p.DtrEnable = $false; $p.RtsEnable = $false; $p.WriteTimeout = 5000
 $p.Open()
 try {
   $bootText = New-Object System.Text.StringBuilder
@@ -35,6 +37,7 @@ try {
   }
   if ($BootFile) { [IO.File]::WriteAllText($BootFile, $bootText.ToString()) }
 
+  $p.DiscardInBuffer()
   $p.Write("$Command`n")
   $ms = New-Object System.IO.MemoryStream
   $crc = [uint32]4294967295; $inXfer = $false; $dataLines = 0
@@ -49,7 +52,7 @@ try {
         $b = [Convert]::FromBase64String($line.Split(' ')[2]); $ms.Write($b, 0, $b.Length); $dataLines++
         foreach ($x in $b) { $crc = [uint32]($crcTable[($crc -bxor $x) -band 0xFF] -bxor ($crc -shr 8)) }
       }
-      elseif ($line.StartsWith('@@END') -or $line.StartsWith('@@ERROR') -or $line.StartsWith('@@LIST_END')) {
+      elseif (($line.StartsWith('@@END') -and $inXfer) -or $line.StartsWith('@@ERR') -or $line.StartsWith('@@LIST_END')) {
         $result = $line; $other.Add($line); break
       }
       elseif ($line.Length -gt 0) { $other.Add($line) }
@@ -68,4 +71,4 @@ if ($result.StartsWith('@@END')) {
   "RESULT: $result"
 }
 '--- other lines (serial output, @@FILE list) ---'
-$other
+$other -join [Environment]::NewLine
