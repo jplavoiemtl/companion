@@ -40,6 +40,7 @@
 #include "src/image/image_fetcher.h"
 #include "src/imu/imu_module.h"
 #include "src/net/net_module.h"
+#include "src/net/wifi_tuning.h"
 #include "src/screen_memory/screen_memory.h"
 #include "src/video/video_stream.h"
 #include "src/diagnostics/diagnostics_probes.h"
@@ -945,6 +946,7 @@ void trySecondSSID(int lastAttemptedConnection) {
 
         diagnet::event("WIFI_BEGIN", "profile=secondary source=explicit_retry");
         WiFi.begin(secondarySsid, secondaryPassword);
+        wifiTuningApply("explicit_retry");  // Beacon timeout, after every WiFi start (plan 3.2)
         if (connectToWiFi(secondaryNetworkNum)) {
             USBSerial.print("Successfully connected to Wi-Fi network: ");
             USBSerial.println(secondarySsid);
@@ -1013,6 +1015,7 @@ bool attemptWiFiConnection() {
         if (scanForSSID(primarySsid)) {
             diagnet::event("WIFI_BEGIN", "profile=primary source=setup");
             WiFi.begin(primarySsid, primaryPassword);
+            wifiTuningApply("setup");  // Beacon timeout, after every WiFi start (plan 3.2)
             if (connectToWiFi(primaryNetworkNum)) {
                 USBSerial.println("Connection successful!");
                 connected = true;
@@ -2550,6 +2553,9 @@ void setup() {
   // Let display and hardware allocations settle before the SD writer is allocated.
   // Early event capture is already active; mounting still does not wait for Wi-Fi.
   diagnosticsStart();
+  // Before the first STA start: the core stores WIFI_PS_NONE and applies it at every start,
+  // including late-retry boots that never reach connectToWiFi() (plan 3.4).
+  WiFi.setSleep(false);
   initWiFi(); // Initialize WiFi (failure handling in attemptWiFiConnection)
 
   // Capture boot-time WiFi state so the loop can later detect a "WiFi came up
@@ -2647,11 +2653,13 @@ void loop() {
         USBSerial.println(primarySsid);
         diagnet::event("WIFI_BEGIN", "profile=primary source=late_retry");
         WiFi.begin(primarySsid, primaryPassword);
+        wifiTuningApply("late_retry");
       } else {
         USBSerial.print("Retrying WiFi (secondary): ");
         USBSerial.println(secondarySsid);
         diagnet::event("WIFI_BEGIN", "profile=secondary source=late_retry");
         WiFi.begin(secondarySsid, secondaryPassword);
+        wifiTuningApply("late_retry");
       }
       tryPrimaryNext = !tryPrimaryNext;
       lastWifiRetryTime = millis();

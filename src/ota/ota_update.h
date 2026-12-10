@@ -20,7 +20,7 @@
 #elif OTA_TEST_HANG
 #define FW_VERSION "v1.1-TEST18-hang"
 #else
-#define FW_VERSION "v1.1"  // Git tag v1.1-car (CAR build). Bump with each release.
+#define FW_VERSION "v1.2-test1"  // WiFi inactive time trial (docs/wifi_inactive_time_plan.md). Bump with each release.
 #endif
 // Version plus build date and time. Use it only in companion.ino, which passes it to the OTA module:
 // one translation unit, so the boot line, the SD log and the status page always agree (review #10).

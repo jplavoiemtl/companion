@@ -1,6 +1,7 @@
 #include "../diagnostics/diagnostics_mqtt_service.h"
 #include "net_module.h"
 #include "net_worker.h"
+#include "wifi_tuning.h"
 #include "../image/image_fetcher.h"
 #include "../video/video_stream.h"
 #include "../diagnostics/diagnostics_retrieval.h"
@@ -214,7 +215,7 @@ void netInit(const NetConfig& c) {
       case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
       case ARDUINO_EVENT_WIFI_STA_LOST_IP:
       case ARDUINO_EVENT_WIFI_STA_STOP: netLinkEvent(false); break;
-      case ARDUINO_EVENT_WIFI_STA_GOT_IP: netLinkEvent(true); break;
+      case ARDUINO_EVENT_WIFI_STA_GOT_IP: netLinkEvent(true); wifiTuningNoteGotIp(); break;
       default: break;
     }
   });
@@ -283,11 +284,13 @@ void netMqttHealth(DiagnosticsHealth& health) {
   health.mqttWorkerAge=state.busy ? esp_timer_get_time()/1000-state.started : 0;
   health.mqttBackoffMs=state.busy || state.connected ? 0 : retryRemaining();
   health.mqttLease=state.lease;
+  health.wifiBeaconTimeouts=wifiTuningBeaconTimeouts();
 }
 void netMainTick() {
   if(!initialized) return;
   static bool inTick=false;
   if(inTick) return; inTick=true;
+  if(!otaActive()) wifiTuningTick();  // Inactive-time recheck after GOT_IP (plan 3.2)
   mqttowner::arbitrate(!imageFetcherIsBusy() && !videoStreamActive() &&
     !imageFetcherHasPendingDisplay() && !logRetrievalActive() && !otaActive());
   static uint32_t sampledAt=0;

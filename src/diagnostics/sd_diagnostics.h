@@ -24,6 +24,7 @@ struct DiagnosticsHealth {
   int16_t lastRssi = 0;
   uint8_t wifiConnection = 0;
   uint32_t wifiSuppressed = 0, mqttImageSuppressed = 0;
+  uint32_t wifiBeaconTimeouts = 0;  // WIFI_EVENT_STA_BEACON_TIMEOUT since boot
   uint64_t mqttInbound = 0, mqttPower = 0, mqttEnergy = 0, mqttInboundAt = 0;
 };
 void diagnosticsInitEarly(); // setup, internal stack: NVS, RTC, queue, clock
