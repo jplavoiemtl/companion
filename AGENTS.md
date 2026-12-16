@@ -419,6 +419,22 @@ SD log (`OTA_REFUSED`, `OTA_END result=...`). A refusal at the start is in the S
 - **SD logs over USB:** `tools/usb_log_get.ps1 -Command "log get current" -OutFile <file>` (also
   `log list`, `log get <n>`) checks size and CRC-32 before saving. Keep downloads out of git.
 
+## WiFi beacon timeout (`src/net/wifi_tuning`)
+
+With wireless CarPlay on, the iPhone hotspot leaves gaps in its beacons. With the ESP32 default of
+6 s the board dropped WiFi about 5 times an hour (field journal F013). From v1.2 the station waits
+**15 s** (`esp_wifi_set_inactive_time`, `WIFI_STA_INACTIVE_S`), applied and read back after every
+WiFi start, and modem sleep is off on every boot. Car trial: no beacon-timeout loss in 8.6 hours
+with CarPlay on (F014). Plan and reviews: `docs/wifi_inactive_time_plan.md`.
+
+- **The value persists in WiFi NVS (IDF 5.5).** A build with a different value must set it
+  explicitly, for example the 6 s control build `-DWIFI_STA_INACTIVE_S=6`; check the
+  `WIFI_INACTIVE ... readback=` line in the SD log after each switch.
+- The SD log has `WIFI_INACTIVE`, `WIFI_BCN_EVENT`, `WIFI_LINK_CHECK` at each connection, and
+  `bcn_timeouts` in `NET_HEALTH` (0 in the whole trial).
+- Losses at car shutdown (`auth_expired` a few seconds before USB power goes) are normal, not
+  beacon gaps.
+
 ## NVS Storage
 
 - Namespace `"imuCal"`: Calibration data (gravity vector, rotation matrix)
