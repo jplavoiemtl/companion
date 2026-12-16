@@ -3726,3 +3726,181 @@ same picture: 5.00 against 0.55 outages per hour.
 - Next: Neon proposes raising the ESP32 station inactive time (beacon timeout, default 6 s)
   to ride through short beacon gaps with CarPlay on. Claude's review follows in the chat; no
   firmware change yet.
+
+## F014 - December 10 to 16 car rides: v1.2-test1 (WiFi inactive time 15 s) with wireless CarPlay on
+
+Analysis: Claude, December 13, 2026. JP flashed `v1.2-test1` by OTA in the car on December 10
+and drove with wireless CarPlay on during every drive (Spotify or radio). JP saw no disconnect on
+the companion, and none on the companion large module or EVOBD2 either. Times are Montreal local,
+EST (UTC-05:00). Analysis only; no firmware change. Plan:
+[wifi_inactive_time_plan.md](../wifi_inactive_time_plan.md). Updated December 16, 2026 with the
+December 14-16 drives and a test of whether the change helped the other modules; Codex analysed the
+same data independently in [wifi_carplay_stability_Codex.md](../wifi_carplay_stability_Codex.md).
+
+### Evidence and firmware
+
+Folders: [2026-12-13-wifi](evidence/2026-12-13-wifi/) and
+[2026-12-16-wifi](evidence/2026-12-16-wifi/). Both files end with a newline and their sizes match
+their names. The December 16 file starts with the whole December 13 file, byte for byte (Codex
+checked), and adds boots531-544.
+
+| Export | Bytes | Records | SHA-256 |
+|---|---:|---:|---|
+| `2026-12-09T071437-0500_531-1-current-626436.log` | 626436 | 2707 | `027dd0621fee8e45a975844810abf8ecaaf7366b1211ac7554867f138adf4c29` |
+| `2026-12-09T071437-0500_544-1-current-1197319.log` | 1197319 | 5118 | `7ceea5293352c2c4a9de340828e30d92c46bae32c268c1def9dd17bed834f8fa` |
+
+It is the same `current.log` as F013's second file, grown: it starts at boot513 seq158 and covers
+boots513-531. New coverage starts at boot519.
+
+| Boot | Record |
+|---|---|
+| 519 | `OTA_VERIFY state=valid slot=app1` at 70.7 s: the F013 v1.1 OTA confirmed |
+| 520 | v1.1; 12:13:38 `OTA_BEGIN`, 12:14:03 `OTA_END result=success bytes=2350400` (24.7 s) |
+| 521 | Software restart into `app0`, `OTA_BUILD version="v1.2-test1 Dec 10 2026 11:52:06"`, `OTA_VERIFY state=pending`, then `state=valid` at 70.3 s. `WIFI_INACTIVE target=15 before=6 result=ok readback=15` |
+| 522-531 | Same build, `WIFI_INACTIVE before=15 readback=15` and `WIFI_LINK_CHECK inactive=15 ps=none bcn_handler=ok` on every boot |
+
+### WiFi and MQTT with CarPlay on
+
+Same method as F013: an episode runs from a `WIFI_DISCONNECT` after `WIFI_GOT_IP` to the next
+`WIFI_GOT_IP`, counted on USB power only.
+
+| Boot | Start | Minutes on USB | Episodes | MQTT lost |
+|---|---|---:|---:|---:|
+| 521 | 12-10 12:14 | 2.1 | 0 | 0 |
+| 522 | 12-11 06:56 | 38.8 | 0 | 0 |
+| 523 | 12-11 10:26 | 23.7 | 0 | 0 |
+| 524 | 12-11 13:56 | 17.3 | 0 | 0 |
+| 525 | 12-11 14:26 | 8.7 | 0 | 0 |
+| 526 | 12-11 15:41 | 15.0 | 0 | 0 |
+| 527 | 12-11 21:50 | 12.8 | 0 | 0 |
+| 528 | 12-12 18:48 | 24.6 | 0 | 0 |
+| 529 | 12-12 20:51 | 26.3 | 0 | 0 |
+| 530 | 12-13 09:30 | 8.5 | 0 | 0 |
+| 531 | 12-13 09:49 | 54.8 (to the log download) | 0 | 0 |
+| **Total** | | **about 233** | **0** | **0** |
+
+- F013's CarPlay-on rate (4.9 per hour) would give about 19 episodes in 233 minutes. `bcn_timeouts`
+  is 0 in every `NET_HEALTH` record (233 of them in these boots): the board never went 15 s
+  without a beacon.
+- The only `WIFI_DISCONNECT` records come after USB removal (boots 522, 523, 529), when JP leaves
+  with the phone: `auth_expired` at -34 to -40 dBm, then `no_ap_found`. Excluded, as in F013.
+- Boot523: the first WiFi attempt failed, and the retry at 53.6 s got an IP at 61.6 s. Most likely
+  the hotspot was not up yet. No other effect.
+
+### EVOBD2 as a 6 s reference
+
+EVOBD2 (`v2.45 wifi log`, unchanged since December 8) shares the hotspot and keeps the default
+6 s beacon timeout. It logs its WiFi drops through InfluxDB (EVOBD2 `GOM_v245_plan.md` 8.12). Its
+11 sessions for December 10-13 match the companion sessions above.
+
+- **EVOBD2 dropped together with the companion before the change.** On December 8 (CarPlay on,
+  v1.1), EVOBD2 lost the hotspot at about 10:48:05 and 11:14:30; the companion logged
+  `beacon_timeout` at 10:48:11 and 11:14:25. Both boards were missing the same beacon gaps.
+- **EVOBD2 also dropped much less in these drives:** 3 drops (reason 200) in about 226 minutes,
+  all between 07:00 and 07:02:30 on December 11, against 1 per drive (2 in about 35 minutes) with
+  CarPlay on December 8. Its firmware did not change, so the beacon gaps themselves were rarer.
+- **The 15 s setting rode through EVOBD2's burst:** at 07:00-07:02:30 on December 11 the
+  companion (boot522) logged no disconnect, `bcn_timeouts=0`, and MQTT messages kept arriving each
+  minute (`inbound_age_ms` 1442 to 2172). The car was stopped from 07:00:31 to 07:02:18
+  (`MOTION`).
+- EVOBD2's only drop in its plan 8.11 drives (December 9) also began at about 07:02, so it may be
+  the same place on JP's morning route. Not confirmed.
+
+### December 14 to 16 drives (boots532-544)
+
+| Boot | Start | Minutes on USB | Episodes | MQTT lost |
+|---|---|---:|---:|---:|
+| 532 | 12-14 06:59 | 19.5 | 1 at shutdown | 1 at shutdown |
+| 533 | 12-14 08:59 | 8.3 | 0 | 0 |
+| 534 | 12-14 09:14 | 8.3 | 0 | 0 |
+| 535 | 12-14 09:51 | 22.3 | 1 at shutdown | 1 at shutdown |
+| 536 | 12-14 16:02 | 23.1 | 0 | 0 |
+| 537 | 12-14 16:44 | 25.5 | 1 at shutdown | 1 at shutdown |
+| 538 | 12-15 06:53 | 42.6 | 0 | 0 |
+| 539 | 12-15 10:45 | 16.3 | 0 | 0 |
+| 540 | 12-15 11:14 | 8.1 | 0 | 0 |
+| 541 | 12-15 15:03 | 28.3 | 0 | 0 |
+| 542 | 12-15 16:15 | 33.7 | 0 | 0 |
+| 543 | 12-15 18:39 | 27.5 | 0 | 0 |
+| 544 | 12-16 07:01 | 25.6 (to the export) | 0 | 0 |
+| **Total** | | **about 290** | **3 at shutdown** | **3 at shutdown** |
+
+- **The three losses are shutdown events, not beacon gaps:** each is `auth_expired` (reason 2)
+  at -27 to -35 dBm, 4.0, 10.7 and 6.0 s before `POWER_USB present=0`, followed within 15 ms by
+  `MQTT_LOST`. The car is being switched off and the hotspot ends the association a few seconds
+  before USB power goes. They count under F013's strict rule (before USB removal), but they are
+  not the CarPlay problem. Boot540 also has an `auth_expired` after USB removal, excluded as usual.
+- `bcn_timeouts=0` in all 290 `NET_HEALTH` records of these boots; every boot confirmed
+  `WIFI_INACTIVE readback=15`.
+- Boot532 took 56 s to get its first IP (like boot523): a startup delay, not a loss.
+- **Trial total, boots522-544:** 23 sessions, about 8.6 hours on USB power with CarPlay on,
+  **0 beacon-timeout episodes**, and no MQTT loss apart from the 3 at shutdown. F013's rate would
+  give about 42 episodes. Plan 5.2's target (4-5 hours over 3 or more days) is met.
+- **EVOBD2, December 14-16:** no WiFi drop in any of its 122 link reports (channel 6, power save
+  1), and no data gap of 20 s or more; the longest was 16 s (December 14 16:15:39), with the drop
+  count 0 on both sides of it.
+
+### Did the companion's change help the other modules?
+
+JP saw no disconnect on EVOBD2 or the companion large module during the trial either, and knows of
+no other change: same phone, car, CarPlay use, modules and roads. JP suspects the companion's
+change helped them too. Codex's report argues that this is plausible: fewer companion reconnects
+mean less scanning, association, DHCP and TLS/MQTT setup on the shared hotspot at the moments the
+other devices are recovering.
+
+**EVOBD2's data goes through the GPS gateway** (`gps_Beitian_BE_180/gateway_v3`), a third ESP32 on
+the hotspot: EVOBD2 sends each packet to it by ESP-NOW and the gateway publishes it to MQTT.
+Read by Claude, no change: the gateway keeps the default 6 s beacon timeout and modem sleep, drops
+packets while its WiFi or MQTT is down (no buffer), waits in a loop until WiFi is back, and waits 5 s
+(`delay(5000)`) before an MQTT retry. It keeps no log. So an EVOBD2 data gap with EVOBD2's own link
+up is most likely a gateway loss: about 20-40 s, as the typical gaps below. Plan 8.10 of EVOBD2
+had already found packets lost after the board while its own link stayed up.
+
+**Test.** If companion reconnects caused or lengthened the other devices' outages, the EVOBD2 gaps
+that disappeared should be those during a companion reconnect, while gaps with the companion
+connected throughout should be unchanged. EVOBD2 data gaps of 20 s or more inside the companion's
+powered sessions (the last 30 s before USB removal left out), split by whether a companion episode
+(from 15 s before its disconnect to 5 s after its IP returned) overlaps the gap:
+
+| Period | EVOBD2 hours | Gaps during a companion episode | Gaps with the companion connected |
+|---|---:|---:|---:|
+| CarPlay on, v1.0 (boots471-511) | 14.8 | 47 | **38 (2.6 per hour)** |
+| CarPlay off (boots512-516) | 1.7 | 0 | **6 (3.5 per hour)** |
+| 15 s trial (boots522-544) | 8.3 | 0 | **4 (0.5 per hour), all in the December 11 burst** |
+
+- **Gaps with the companion connected fell by about 80% as well.** A companion reconnect cannot
+  have caused them. With a wider window (5 minutes on each side of any companion episode), the
+  baseline still has 15 such gaps (1.0 per hour) against that one burst in the trial.
+- **With CarPlay off, the companion barely reconnected (1 episode), yet EVOBD2 gaps continued at
+  the baseline rate or above.** If companion reconnect traffic were what disturbed the others, that
+  quiet period should have looked like the trial. The sample is small (1.7 hours, including one
+  11.5-minute outage), but it agrees with the first point.
+- The change only acts once beacons stop: while the companion is connected and hearing beacons it
+  behaves as before (modem sleep was already off after a normal connection).
+- **Confound:** JP unplugged the wireless CarPlay module on December 8 and plugged it back in
+  around December 10, within a day or two of the OTA. A power cycle can change how the module and
+  the iPhone share the radio, and the logs cannot separate the two changes. Unseen changes (iOS
+  version, cellular conditions) cannot be ruled out either.
+
+### Findings and next step
+
+- **The companion has had no beacon-timeout loss in 8.6 hours on USB power with CarPlay on**
+  (23 sessions, December 11-16); the only WiFi and MQTT losses are 3 at shutdown. Keep 15 s.
+- **The improvement of the other modules is unlikely to come mainly from the companion's change.**
+  EVOBD2's data gaps, most likely gateway losses, fell also at times when the companion never
+  reconnected, and did not fall when the companion went quiet with CarPlay off. A smaller effect
+  remains possible: companion reconnect traffic may have lengthened outages that were already under
+  way. The logs cannot measure that. (The first version of this entry said the change "cannot
+  explain" the other modules' improvement: too strong.)
+- **One direct case for the 15 s setting:** the December 11 burst, which the 6 s EVOBD2 board lost
+  three times and the companion rode through.
+- **The only clean test is optional:** 15, then 6, then 15 s on the companion alone (the control
+  build `-DWIFI_STA_INACTIVE_S=6`), a few days of CarPlay drives each, EVOBD2 and the gateway's
+  data as the measure. JP has not decided; a working system comes first.
+- **Passive check meanwhile:** with each new companion log, read EVOBD2 and the gateway's GPS data
+  from InfluxDB. Gaps returning while the companion stays at 15 s would point to the phone or
+  CarPlay side.
+- **If EVOBD2 gaps return,** the gateway is the weak link: the same 15 s timeout and
+  `setSleep(false)`, a shorter MQTT retry delay, and a drop counter in its data would make its
+  losses rarer and visible. Not planned while the system works.
+- Then decide whether 15 s becomes the release value (`v1.2`).
