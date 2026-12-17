@@ -3904,3 +3904,75 @@ powered sessions (the last 30 s before USB removal left out), split by whether a
   `setSleep(false)`, a shorter MQTT retry delay, and a drop counter in its data would make its
   losses rarer and visible. Not planned while the system works.
 - Then decide whether 15 s becomes the release value (`v1.2`).
+
+## F015 - December 16 and 17 car rides: EVOBD2 drops six times, the companion stays connected
+
+Analysis: Claude, December 17, 2026. JP saw an EVOBD2 WiFi disconnection at about 07:08 on the
+morning drive, and later ones, while the companion kept its connection. CarPlay on. Times are
+Montreal local, EST (UTC-05:00). Analysis only; no firmware change.
+
+### Evidence and firmware
+
+Folder: [2026-12-17-wifi](evidence/2026-12-17-wifi/). The file ends with a newline, its size matches
+its name, and its first 1197319 bytes are the whole F014 December 16 file, byte for byte (`cmp`).
+It adds the end of boot544 (the export) and boots545-546.
+
+| Export | Bytes | Records | SHA-256 |
+|---|---:|---:|---|
+| `2026-12-09T071437-0500_546-4-current-1296706.log` | 1296706 | 5542 | `636d0e810f9d3ccdb0745ecca3d442ad7c1fff97b735171d2cf5054537910e84` |
+
+Both boots still run `v1.2-test1 Dec 10 2026 11:52:06` (`OTA_VERIFY state=valid slot=app0`): JP
+has not yet sent the `v1.2` release by OTA. The WiFi code is the same. Each boot logged
+`WIFI_INACTIVE target=15 before=15 readback=15` and `WIFI_LINK_CHECK inactive=15 ps=none`.
+
+| Boot | Start | Minutes on USB | Episodes | MQTT lost | `bcn_timeouts` |
+|---|---|---:|---:|---:|---|
+| 545 | 12-16 16:09 | 23.7 | 0 | 0 | 0 in 24 records |
+| 546 | 12-17 07:03 | 23.9 (to the export) | 0 | **1, WiFi up** | 0 in 23 records |
+
+### December 17 morning: the same minutes on both boards
+
+EVOBD2 (6 s, unchanged) read from InfluxDB as in F014: 676 packets from 07:03:27 to 07:29:05, link
+reports (code W) with reason 200 (beacon timeout) for every drop, RSSI -11 to -23 dBm, channel 6.
+The drop times come from W's count and the last drop's age (15 s steps), matched to the packet gaps.
+
+| Time | EVOBD2 | Companion |
+|---|---|---|
+| 07:06:44 to 07:07:27 | Drops 1 and 2; packet gaps of 25 and 11 s | Connected, RSSI -23 to -26 dBm |
+| 07:08:18 to 07:08:29 | Sending | **`MQTT_LOST state=-3`, WiFi up**; reconnect 11.2 s |
+| 07:08:50 to 07:09:33 | Drop 3; gaps of 29 and 13 s | Connected |
+| 07:12:37 to 07:13:31 | Drops 4 and 5; gaps of 22 and 21 s | Connected |
+| 07:24:10 to 07:24:57 | Drop 6; gaps of 12 and 29 s | Connected; car parked at 07:24:27 (`MOTION`), JP's log download from 07:24:22 |
+
+- **The 15 s setting rode through all six of EVOBD2's beacon gaps.** No `WIFI_DISCONNECT` in
+  boot546 and `bcn_timeouts=0` throughout: the companion never went 15 s without a beacon while
+  EVOBD2 went 6 s without one six times. This is the second such case after F014's December 11
+  burst (3 EVOBD2 drops), and the larger one.
+- **The hotspot still hurt the companion once.** At 07:08:18, between EVOBD2's drops 2 and 3, the
+  companion lost MQTT (`state=-3`, connection lost) right after a motion publish, with WiFi up and
+  the last MQTT message received about 6 s earlier. The reconnect took 11.2 s (TLS 3.8 s, MQTT
+  exchange 7.3 s) against about 0.6 s normally (0.4 s and 0.04 s at boot546's start): the phone
+  was passing very little traffic. It is the first MQTT loss without a WiFi loss in the CarPlay-on
+  trial (boots521-546); every earlier one came with a shutdown `auth_expired`. Even so, the
+  companion was back in 11 s, where each EVOBD2 drop cost it about 25 to 50 s of data.
+- EVOBD2 also has gaps right after parking (07:25:02 to 07:25:57) without a new drop: most likely
+  the gateway, or airtime taken by the log download. The gateway's GPS data is not in the InfluxDB
+  bucket read here, so its gaps cannot be separated from EVOBD2's.
+- The companion received no MQTT message for 60 to 120 s at 07:11 and 07:13 to 07:14. Not a
+  symptom: pauses of 30 to 200 s appear in almost every trial session (the home publisher's rhythm).
+- **December 16 afternoon (boot545):** clean on both sides. EVOBD2 had 0 drops in 10 link reports;
+  the companion had no loss before USB removal, and none after it.
+
+### Findings
+
+- **Direct evidence for the 15 s setting under real stress:** six beacon gaps that took the 6 s
+  board off the hotspot did not take the companion off. Keep 15 s; send `v1.2` by OTA as planned.
+- **The beacon gaps were back on a day when the companion was stable throughout.** This weakens the
+  idea that the companion's change was what calmed the other modules (F014): the quiet December
+  14-16 period more likely reflects calmer phone and CarPlay conditions. The bursts come from the
+  hotspot side.
+- **A gap can still cost MQTT:** while the phone passes almost no data, the TCP/TLS session can
+  break even when the association holds. Recovery is fast (11 s) and needs no change for now. Watch
+  for more `MQTT_LOST` with WiFi up in the next logs.
+- EVOBD2 and the gateway are the ones left with the 6 s default. Giving them 15 s (EVOBD2 plan
+  8.14) is JP's decision; not planned yet.
