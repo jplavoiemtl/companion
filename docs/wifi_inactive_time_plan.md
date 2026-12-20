@@ -2,7 +2,8 @@
 
 Version 3, 2026-12-09. Author: Claude, for JP. Status: implemented; design and code reviewed by
 Codex and Neon (`wifi_inactive_time_review_*.md`, `wifi_inactive_time_code_review_*.md`); JP's
-decisions in section 7. Branch: `fix/wifi-inactive-time`.
+decisions in section 7. Released as `v1.2` (commit `33509a7`, tag `v1.2-car`) and in the car by
+OTA (section 9).
 
 ## 1. Goal
 
@@ -245,3 +246,16 @@ board over USB with JP's iPhone hotspot.
 Because all code paths, NVS persistence/reset, `late_retry` power-save off, and `WIFI_BCN_EVENT`
 registration passed on the bench, JP accepted moving directly to the car field test (section 5.2)
 with `v1.2-test1` (15 s) by OTA.
+
+## 9. Car results and release (2026-12-10 to 12-20)
+
+- **Car trial, `v1.2-test1`, CarPlay on:** 23 sessions, about 8.6 hours on USB power, no
+  beacon-timeout loss (field journal F014). On the December 17 morning drive, EVOBD2 (still 6 s)
+  dropped 6 times on beacon gaps while the companion stayed connected; the companion lost MQTT once
+  with WiFi up and was back in 11 s (F015).
+- **Release:** JP chose 15 s as the release value. `FW_VERSION` became `v1.2`, `main` was
+  fast-forwarded to `33509a7` and tagged `v1.2-car` (2026-12-16). Build tag
+  `v1.2 Dec 16 2026 09:12:08`.
+- **In the car:** JP sent `v1.2` by OTA on 2026-12-20 at about 10:15. To confirm in the next
+  SD log: `OTA_BUILD version="v1.2 Dec 16 2026 09:12:08"`, `OTA_VERIFY state=valid`, and
+  `WIFI_INACTIVE before=15 readback=15` (no write, the value is already in WiFi NVS).

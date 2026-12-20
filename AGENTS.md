@@ -425,7 +425,9 @@ With wireless CarPlay on, the iPhone hotspot leaves gaps in its beacons. With th
 6 s the board dropped WiFi about 5 times an hour (field journal F013). From v1.2 the station waits
 **15 s** (`esp_wifi_set_inactive_time`, `WIFI_STA_INACTIVE_S`), applied and read back after every
 WiFi start, and modem sleep is off on every boot. Car trial: no beacon-timeout loss in 8.6 hours
-with CarPlay on (F014). Plan and reviews: `docs/wifi_inactive_time_plan.md`.
+with CarPlay on (F014), and riding through 6 beacon gaps that dropped EVOBD2 (F015). `v1.2` (tag
+`v1.2-car`) has been in the car since December 20, 2026. Plan and reviews:
+`docs/wifi_inactive_time_plan.md`.
 
 - **The value persists in WiFi NVS (IDF 5.5).** A build with a different value must set it
   explicitly, for example the 6 s control build `-DWIFI_STA_INACTIVE_S=6`; check the

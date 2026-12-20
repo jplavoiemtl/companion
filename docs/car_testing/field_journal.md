@@ -3976,3 +3976,11 @@ The drop times come from W's count and the last drop's age (15 s steps), matched
   for more `MQTT_LOST` with WiFi up in the next logs.
 - EVOBD2 and the gateway are the ones left with the 6 s default. Giving them 15 s (EVOBD2 plan
   8.14) is JP's decision; not planned yet.
+
+### Addendum - December 20, 2026: v1.2 in the car
+
+JP sent the `v1.2` release (commit `33509a7`, tag `v1.2-car`, build
+`v1.2 Dec 16 2026 09:12:08`) to the car by OTA on December 20 at about 10:15. Same WiFi code as
+`v1.2-test1`; only the version name changed. Not yet seen in a log: the next export should show
+`OTA_BUILD version="v1.2 Dec 16 2026 09:12:08"`, `OTA_VERIFY state=pending` then `state=valid`, and
+`WIFI_INACTIVE before=15 readback=15`.
